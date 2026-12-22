@@ -1246,19 +1246,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "requesterKind": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "requesterId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "uuid"
-                  },
                   "subject": {
                     "type": [
                       "string",
@@ -1269,38 +1256,27 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "default": null
+                    ]
                   },
                   "category": {
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "default": null
-                  },
-                  "companyId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "uuid",
-                    "default": null
+                    ]
                   },
                   "assigneeId": {
                     "type": [
                       "string",
                       "null"
                     ],
-                    "format": "uuid",
-                    "default": null
+                    "format": "uuid"
                   },
-                  "channel": {
+                  "companyId": {
                     "type": [
                       "string",
                       "null"
                     ],
-                    "default": null
+                    "format": "uuid"
                   }
                 }
               }
@@ -1309,19 +1285,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "requesterKind": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "requesterId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "uuid"
-                  },
                   "subject": {
                     "type": [
                       "string",
@@ -1332,38 +1295,27 @@
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "default": null
+                    ]
                   },
                   "category": {
                     "type": [
                       "string",
                       "null"
-                    ],
-                    "default": null
-                  },
-                  "companyId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "uuid",
-                    "default": null
+                    ]
                   },
                   "assigneeId": {
                     "type": [
                       "string",
                       "null"
                     ],
-                    "format": "uuid",
-                    "default": null
+                    "format": "uuid"
                   },
-                  "channel": {
+                  "companyId": {
                     "type": [
                       "string",
                       "null"
                     ],
-                    "default": null
+                    "format": "uuid"
                   }
                 }
               }

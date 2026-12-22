@@ -148,6 +148,12 @@ public sealed class HttpTests
         var body = await HelpdeskHost.ReadAsync(patched);
         Assert.Equal("high", body.GetProperty("priority").GetString());
         Assert.Equal(HelpdeskHost.Bob, body.GetProperty("assigneeId").GetGuid());
+        foreach (var immutable in new[] { """{"requesterId":"11111111-0000-4000-8000-0000000000bb"}""", """{"channel":"api"}""", """{"status":"closed"}""", """{"number":99}""" })
+        {
+            var refused = await SendAsync(ann, HttpMethod.Patch, url, patched.Headers.ETag!.ToString(), immutable, "application/merge-patch+json");
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
         var stale = await SendAsync(ann, HttpMethod.Patch, url, etag, """{"priority":"low"}""", "application/merge-patch+json");
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
 

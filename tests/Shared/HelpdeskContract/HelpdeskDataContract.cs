@@ -51,11 +51,21 @@ public abstract class HelpdeskDataContract
         public Caller? Current { get; } = new Caller(PrincipalKind.User, Ann, TenantA);
     }
 
-    private ServiceProvider NewHost()
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private ServiceProvider NewHost(TimeProvider? clock = null)
     {
         var database = Guid.NewGuid().ToString();
         var services = new ServiceCollection();
         services.AddLogging();
+        if (clock is not null)
+        {
+            services.AddSingleton(clock);
+        }
+
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton<ITenantDirectory, ActiveTenants>();
         services.AddEolent(m => m.AddModule(new Eolent.Audit.Api.AuditModule()).AddModule(new Eolent.Identity.Api.IdentityModule()).AddModule(new Eolent.Settings.Api.SettingsModule()).AddModule(new HelpdeskModule()));
@@ -124,8 +134,16 @@ public abstract class HelpdeskDataContract
     [Fact]
     [Trait("requirement", "T1")]
     public async Task The_list_pages_through_every_ticket_once_newest_first_on_a_real_database()
+        => await PageThroughAsync(NewHost());
+
+    [Fact]
+    [Trait("requirement", "T1")]
+    public async Task Tickets_with_the_same_timestamp_are_paged_by_id_without_skips_or_repeats_on_a_real_database()
+        => await PageThroughAsync(NewHost(new FixedClock(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero))), sameInstant: true);
+
+    private static async Task PageThroughAsync(ServiceProvider provider, bool sameInstant = false)
     {
-        await using var host = NewHost();
+        await using var host = provider;
         for (var index = 0; index < 7; index++)
         {
             await InScopeAsync(host, TenantA, s => s.CreateAsync(Request("Ticket " + index), CancellationToken.None));
@@ -146,6 +164,14 @@ public abstract class HelpdeskDataContract
             after = new TicketPosition(result.Items[^1].CreatedAt, result.Items[^1].Id);
         }
 
-        Assert.Equal([7L, 6, 5, 4, 3, 2, 1], seen);
+        if (sameInstant)
+        {
+            Assert.Equal([1L, 2, 3, 4, 5, 6, 7], seen.Order());
+            Assert.Equal(7, seen.Distinct().Count());
+        }
+        else
+        {
+            Assert.Equal([7L, 6, 5, 4, 3, 2, 1], seen);
+        }
     }
 }

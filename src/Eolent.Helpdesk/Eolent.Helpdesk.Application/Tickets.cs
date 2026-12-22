@@ -43,6 +43,14 @@ public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
 /// <param name="Channel"><c>agent</c> (the default) or <c>api</c>; the other channels are set by the module itself.</param>
 public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, string? Subject, string? Priority = null, string? Category = null, Guid? CompanyId = null, Guid? AssigneeId = null, string? Channel = null);
 
+/// <summary>The fields a client may change on a ticket (PRD T4) as a merge patch: an absent field is left alone and <c>null</c> clears it. The requester, the channel, the number and the status are not here: the status has its own action.</summary>
+/// <param name="Subject">The subject, up to 255 characters.</param>
+/// <param name="Priority">The priority code.</param>
+/// <param name="Category">A code of the tenant's list of categories; null clears it.</param>
+/// <param name="AssigneeId">An active user; null clears it.</param>
+/// <param name="CompanyId">A Parties company; null clears it.</param>
+public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId);
+
 /// <summary>The persistence the ticket use cases need.</summary>
 public interface ITicketStore
 {

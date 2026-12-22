@@ -97,7 +97,7 @@ public static class HelpdeskEndpoints
         endpoints.MapPatch("/api/v1/helpdesk/tickets/{ticketId}", (Func<string, HttpContext, TicketService, Task<IResult>>)UpdateTicketAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee or company (JSON Merge Patch); a closed ticket is refused with 409.")
-            .Accepts<CreateTicket>("application/merge-patch+json", "application/json")
+            .Accepts<UpdateTicket>("application/merge-patch+json", "application/json")
             .RequiresIfMatch()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
@@ -172,6 +172,14 @@ public static class HelpdeskEndpoints
         // The precondition comes before the body is looked at: a stale or missing If-Match is 412 or 428 whatever the body says.
         context.Request.CheckIfMatch(ticket);
         var body = JsonSerializer.Deserialize<JsonElement>(await ReadBodyAsync(context).ConfigureAwait(false));
+
+        // A property that cannot be patched (the requester, the channel, the number, the status) is refused by name, never silently ignored.
+        var unknown = body.ValueKind == JsonValueKind.Object ? body.EnumerateObject().Select(static p => p.Name).Where(static n => !TicketService.PatchNames.Contains(n)).ToList() : [];
+        if (unknown.Count > 0)
+        {
+            throw new EolentValidationException([.. unknown.Select(static n => ValidationItem.Invalid(n))]);
+        }
+
         await service.UpdateAsync(ticket, MergePatch.Read(body, TicketService.PatchNames), context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(ticket);
         return Results.Ok(Show(ticket));
