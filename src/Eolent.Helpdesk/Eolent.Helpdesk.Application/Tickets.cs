@@ -103,6 +103,13 @@ public sealed record TicketCodeChangedEventData(Guid TicketId, string From, stri
 /// <param name="AssigneeId">The assignee now, or null.</param>
 public sealed record TicketAssignedEventData(Guid TicketId, Guid? TeamId, Guid? AssigneeId);
 
+/// <summary>The data of <c>helpdesk.ticket.replied</c>: who and which way, never the text (PRD M3).</summary>
+/// <param name="TicketId">The ticket.</param>
+/// <param name="MessageId">The message.</param>
+/// <param name="Direction">See <see cref="MessageDirections"/>.</param>
+/// <param name="AuthorKind">See <see cref="AuthorKinds"/>.</param>
+public sealed record TicketRepliedEventData(Guid TicketId, Guid MessageId, string Direction, string AuthorKind);
+
 /// <summary>The names of the events of the module (PRD section 7).</summary>
 public static class HelpdeskEvents
 {
@@ -120,6 +127,9 @@ public static class HelpdeskEvents
 
     /// <summary>The ticket moved to solved.</summary>
     public const string TicketSolved = "helpdesk.ticket.solved";
+
+    /// <summary>A public message was added.</summary>
+    public const string TicketReplied = "helpdesk.ticket.replied";
 }
 
 /// <summary>The ticket use cases (PRD T1, T2, T4, T7, X1, X2, X3).</summary>
@@ -321,6 +331,18 @@ public sealed class TicketService(
             return;
         }
 
+        ApplyStatus(ticket, status);
+        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sets the status of a ticket in the caller's unit of work, without committing: the change, the audit entry and the events (<c>status-changed</c>, and <c>solved</c> for <c>solved</c>). The caller has checked
+    /// that the ticket is not closed and that the status may be set.
+    /// </summary>
+    public void ApplyStatus(Ticket ticket, string status)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(status);
         var from = ticket.Status;
         var now = time.GetUtcNow();
         ticket.Status = status;
@@ -337,8 +359,6 @@ public sealed class TicketService(
         {
             outbox.Publish(HelpdeskEvents.TicketSolved, new TicketEventData(ticket.Id), ticket.Id.ToString());
         }
-
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void RefuseClosed(Ticket ticket)

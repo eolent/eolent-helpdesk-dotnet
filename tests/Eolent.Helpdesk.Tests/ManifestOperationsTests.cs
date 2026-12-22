@@ -55,7 +55,7 @@ public sealed class ManifestOperationsTests
         }
 
         var builder = WebApplication.CreateBuilder();
-        builder.Services.AddEolent(b => b.AddModule(new Eolent.Audit.Api.AuditModule()).AddModule(new Eolent.Identity.Api.IdentityModule()).AddModule(new Eolent.Settings.Api.SettingsModule()).AddModule(new HelpdeskModule()));
+        builder.Services.AddEolent(b => b.AddModule(new Eolent.Audit.Api.AuditModule()).AddModule(new Eolent.Identity.Api.IdentityModule()).AddModule(new Eolent.Settings.Api.SettingsModule()).AddModule(new Eolent.Files.Api.FilesModule(new Eolent.Files.Application.FilesOptions { Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "helpdesk-manifest-files") })).AddModule(new HelpdeskModule()));
         Services(builder.Services);
         using var app = builder.Build();
         app.MapEolentHelpdesk();

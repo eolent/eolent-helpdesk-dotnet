@@ -13,6 +13,7 @@
     <PackageReference Include="Eolent.Kernel.Testing.Data.SqlServer" />
     <!-- The modules Helpdesk depends on, from the kernel packages: the tests host them as an application does. -->
     <PackageReference Include="Eolent.Identity" />
+    <PackageReference Include="Eolent.Files" />
     <PackageReference Include="Eolent.Settings" />
     <PackageReference Include="Eolent.Audit" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />

@@ -8,6 +8,10 @@
     {
       "name": "identity",
       "versionRange": ">=0.2.0-alpha.1 <0.3.0"
+    },
+    {
+      "name": "files",
+      "versionRange": ">=0.2.0-alpha.13 <0.3.0"
     }
   ],
   "permissions": [
@@ -31,6 +35,11 @@
       "parent": "Helpdesk.Tickets"
     },
     {
+      "name": "Helpdesk.Tickets.Reply",
+      "displayName": "Answer tickets",
+      "parent": "Helpdesk.Tickets"
+    },
+    {
       "name": "Helpdesk.Options",
       "displayName": "Lists"
     },
@@ -50,6 +59,13 @@
       "sensitiveProperties": [
         "subject"
       ]
+    },
+    {
+      "name": "TicketMessage",
+      "description": "A message or internal note of a ticket; its text is a file of the files module.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": []
     },
     {
       "name": "Option",
@@ -88,6 +104,12 @@
       "direction": "publishes",
       "entity": "Ticket",
       "description": "The ticket moved to solved."
+    },
+    {
+      "name": "helpdesk.ticket.replied",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "A public message was added; carries its direction and author kind, never its text."
     }
   ],
   "jobs": [],
@@ -218,6 +240,33 @@
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsMessages",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/messages",
+      "description": "The conversation of a ticket, oldest first, with the public messages and the internal notes and the text of each (at most 500).",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskTicketsReply",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/messages",
+      "description": "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Reply",
+      "tenancy": "tenantScoped",
+      "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskTicketsNote",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/notes",
+      "description": "Add an internal note: never shown to the requester, never sent, never on the CRM timeline, and it does not change the status. A closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TicketMessage"
     }
   ],
   "localization": {

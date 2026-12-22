@@ -52,6 +52,16 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.Id).ValueGeneratedNever();
             e.HasIndex(static x => x.TenantId).IsUnique();
         });
+        modelBuilder.Entity<TicketMessage>(e =>
+        {
+            e.ToTable("helpdesk_ticket_messages");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Direction).HasMaxLength(3).IsRequired();
+            e.Property(static x => x.Visibility).HasMaxLength(10).IsRequired();
+            e.Property(static x => x.AuthorKind).HasMaxLength(10).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.TicketId, x.SentAt });
+        });
         modelBuilder.Entity<OptionValue>(e =>
         {
             e.ToTable("helpdesk_options");

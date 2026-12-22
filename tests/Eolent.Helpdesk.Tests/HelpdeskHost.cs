@@ -36,6 +36,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
     public static readonly Guid Ghost = Guid.Parse("9d000000-0000-4000-8000-00000000000d");
     public static readonly Guid Robot = Guid.Parse("f0000000-0000-4000-8000-000000000006");
 
+    private readonly string _files = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "helpdesk-test-files-" + Guid.NewGuid().ToString("N"));
     private readonly WebApplication _app;
     private readonly TestTokenIssuer _issuer = new();
 
@@ -73,12 +74,13 @@ public sealed class HelpdeskHost : IAsyncDisposable
             .AddModule(new Eolent.Audit.Api.AuditModule())
             .AddModule(new Eolent.Identity.Api.IdentityModule())
             .AddModule(new Eolent.Settings.Api.SettingsModule())
+            .AddModule(new Eolent.Files.Api.FilesModule(new Eolent.Files.Application.FilesOptions { Folder = _files }))
             .AddModule(new HelpdeskModule()));
         builder.Services.AddEolentTenancy();
         builder.Services.AddSingleton<ITenantDirectory>(new Tenants());
         builder.Services.AddEolentAuthorization();
         var grants = new InMemoryGrantStore();
-        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Options", "Helpdesk.Options.Manage");
+        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Options", "Helpdesk.Options.Manage");
         grants.Set(Bob, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read");
         grants.Set(Carol, ConformanceFixture.TenantA, false);
         grants.Set(Robot, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Create");
@@ -110,6 +112,21 @@ public sealed class HelpdeskHost : IAsyncDisposable
         _app.StartAsync().GetAwaiter().GetResult();
     }
 
+    /// <summary>Runs work with the services of the host in the test tenant.</summary>
+    public async Task<T> InScopeAsync<T>(Func<IServiceProvider, Task<T>> work)
+    {
+        using var tenant = AmbientTenantContext.Use(ConformanceFixture.TenantA);
+        await using var scope = _app.Services.CreateAsyncScope();
+        return await work(scope.ServiceProvider);
+    }
+
+    /// <summary>Every message the outbox holds (events and audit entries) as JSON text.</summary>
+    public Task<IReadOnlyList<(string Type, string Json)>> OutboxAsync() => InScopeAsync(async sp =>
+    {
+        var due = await sp.GetRequiredService<Eolent.Kernel.Outbox.IOutboxStore>().GetDueAsync(5000, DateTimeOffset.UtcNow.AddDays(1), CancellationToken.None);
+        return (IReadOnlyList<(string, string)>)[.. due.Select(static m => (m.Type, m.Json))];
+    });
+
     public HttpClient Client(Guid subject, Guid? onBehalfOf = null)
     {
         var client = _app.GetTestClient();
@@ -132,5 +149,9 @@ public sealed class HelpdeskHost : IAsyncDisposable
     {
         await _app.DisposeAsync();
         _issuer.Dispose();
+        if (System.IO.Directory.Exists(_files))
+        {
+            System.IO.Directory.Delete(_files, recursive: true);
+        }
     }
 }

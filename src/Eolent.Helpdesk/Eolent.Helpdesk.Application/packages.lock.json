@@ -11,6 +11,12 @@
           "Microsoft.CodeAnalysis.BannedApiAnalyzers": "5.6.0"
         }
       },
+      "Eolent.Files.Contracts": {
+        "type": "Direct",
+        "requested": "[0.2.0-alpha.14, )",
+        "resolved": "0.2.0-alpha.14",
+        "contentHash": "wk6c1nkoMmUCTN368xtWXquSAP76Cd1q/B5qCeUIq/cUEKO3ec5IL4hMhzFGyYjR8XOSMOPKP7X7cVKgSAaUyw=="
+      },
       "Eolent.Identity.Contracts": {
         "type": "Direct",
         "requested": "[0.2.0-alpha.14, )",

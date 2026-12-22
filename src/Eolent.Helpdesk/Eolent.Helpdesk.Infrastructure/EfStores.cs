@@ -99,3 +99,29 @@ public sealed class EfOptionStore(EolentDbContext context) : IOptionStore
     /// <inheritdoc />
     public void Add(OptionValue value) => context.Set<OptionValue>().Add(value);
 }
+
+/// <summary>The message store over the application's context.</summary>
+public sealed class EfMessageStore(EolentDbContext context) : IMessageStore
+{
+    /// <inheritdoc />
+    public async Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken)
+    {
+        var messages = context.Set<TicketMessage>().AsNoTracking().Where(m => m.TicketId == ticketId);
+        if (publicOnly)
+        {
+            messages = messages.Where(static m => m.Visibility == MessageVisibilities.Public);
+        }
+
+        if (after is not null)
+        {
+            var (at, id) = (after.SentAt, after.Id);
+            messages = messages.Where(m => m.SentAt > at || (m.SentAt == at && m.Id.CompareTo(id) > 0));
+        }
+
+        var page = await messages.OrderBy(static m => m.SentAt).ThenBy(static m => m.Id).Take(limit + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new MessageRows(page.Take(limit).ToList(), page.Count > limit);
+    }
+
+    /// <inheritdoc />
+    public void Add(TicketMessage message) => context.Set<TicketMessage>().Add(message);
+}

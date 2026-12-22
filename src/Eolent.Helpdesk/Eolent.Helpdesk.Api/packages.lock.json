@@ -220,6 +220,7 @@
       "eolent.helpdesk.application": {
         "type": "Project",
         "dependencies": {
+          "Eolent.Files.Contracts": "[0.2.0-alpha.14, )",
           "Eolent.Helpdesk.Contracts": "[0.2.0-alpha.14, )",
           "Eolent.Helpdesk.Domain": "[0.2.0-alpha.14, )",
           "Eolent.Identity.Contracts": "[0.2.0-alpha.14, )",
@@ -244,6 +245,12 @@
           "Eolent.Helpdesk.Domain": "[0.2.0-alpha.14, )",
           "Eolent.Kernel.Data": "[0.2.0-alpha.14, )"
         }
+      },
+      "Eolent.Files.Contracts": {
+        "type": "CentralTransitive",
+        "requested": "[0.2.0-alpha.14, )",
+        "resolved": "0.2.0-alpha.14",
+        "contentHash": "wk6c1nkoMmUCTN368xtWXquSAP76Cd1q/B5qCeUIq/cUEKO3ec5IL4hMhzFGyYjR8XOSMOPKP7X7cVKgSAaUyw=="
       },
       "Eolent.Identity.Contracts": {
         "type": "CentralTransitive",
