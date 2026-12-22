@@ -209,13 +209,31 @@ public abstract class HelpdeskDataContract
                     : messages.ReplyAsync(await tickets.GetRequiredAsync(ticket.Id, CancellationToken.None), new AddMessage(text), CancellationToken.None)));
         }
 
-        var all = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, CancellationToken.None));
-        var publicOnly = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: false, CancellationToken.None));
-        var otherTenant = await InMessagesAsync(host, TenantB, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, CancellationToken.None));
+        var all = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, 10, null, CancellationToken.None));
+        var publicOnly = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: false, 10, null, CancellationToken.None));
+        var otherTenant = await InMessagesAsync(host, TenantB, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, 10, null, CancellationToken.None));
 
-        Assert.Equal(["Message 0", "Message 1", "Message 2"], all.Select(static v => v.Body));
-        Assert.Equal(["Message 0", "Message 2"], publicOnly.Select(static v => v.Body));
-        Assert.Empty(otherTenant);
-        Assert.All(all, static v => Assert.NotNull(v.Message.BodyFileId));
+        Assert.Equal(["Message 0", "Message 1", "Message 2"], all.Items.Select(static v => v.Body));
+        Assert.Equal(["Message 0", "Message 2"], publicOnly.Items.Select(static v => v.Body));
+        Assert.Empty(otherTenant.Items);
+
+        // Paging by sentAt and id on the real database, with every message at one instant, returns each once, in order, whatever the page size.
+        var seen = new List<string?>();
+        MessagePosition? position = null;
+        for (var pageNumber = 0; pageNumber < 5; pageNumber++)
+        {
+            var current = position;
+            var page = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, 2, current, CancellationToken.None));
+            seen.AddRange(page.Items.Select(static v => v.Body));
+            if (!page.HasMore)
+            {
+                break;
+            }
+
+            position = new MessagePosition(page.Items[^1].Message.SentAt, page.Items[^1].Message.Id);
+        }
+
+        Assert.Equal(["Message 0", "Message 1", "Message 2"], seen);
+        Assert.All(all.Items, static v => Assert.NotNull(v.Message.BodyFileId));
     }
 }

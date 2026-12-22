@@ -193,7 +193,33 @@ public sealed class MessageTests
         await PostAsync(ann, $"/api/v1/helpdesk/tickets/{id}/notes", new { body = "Internal only" });
 
         Assert.DoesNotContain(await host.OutboxAsync(), static e => e.Type == "helpdesk.ticket.replied");
-        var shown = await host.InScopeAsync(async sp => (await sp.GetRequiredService<MessageService>().ReadAsync(Guid.Parse(id), includeNotes: false, default)).Count);
+        var shown = await host.InScopeAsync(async sp => (await sp.GetRequiredService<MessageService>().ReadAsync(Guid.Parse(id), includeNotes: false, 10, null, default)).Items.Count);
         Assert.Equal(0, shown);
+    }
+
+    [Fact]
+    [Trait("requirement", "M2")]
+    public async Task The_conversation_is_paged_oldest_first_and_loses_no_message()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var id = await OpenAsync(ann);
+        for (var index = 0; index < 5; index++)
+        {
+            await PostAsync(ann, $"/api/v1/helpdesk/tickets/{id}/notes", new { body = "Note " + index });
+        }
+
+        var first = await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/messages?limit=2"));
+        var next = first.GetProperty("nextCursor").GetString();
+        Assert.NotNull(next);
+        var seen = first.GetProperty("items").EnumerateArray().Select(static i => i.GetProperty("body").GetString()).ToList();
+        while (next is not null)
+        {
+            var page = await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/messages?limit=2&cursor=" + Uri.EscapeDataString(next)));
+            seen.AddRange(page.GetProperty("items").EnumerateArray().Select(static i => i.GetProperty("body").GetString()));
+            next = page.GetProperty("nextCursor").ValueKind == JsonValueKind.Null ? null : page.GetProperty("nextCursor").GetString();
+        }
+
+        Assert.Equal(["Note 0", "Note 1", "Note 2", "Note 3", "Note 4"], seen);
     }
 }

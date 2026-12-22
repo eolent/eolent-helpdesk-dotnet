@@ -1902,7 +1902,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "The conversation of a ticket, oldest first, with the public messages and the internal notes and the text of each (at most 500).",
+        "summary": "The conversation of a ticket, oldest first, a page at a time (limit and cursor), with the public messages and the internal notes and the text of each.",
         "x-eolent-permission": "Helpdesk.Tickets.Read",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -1910,6 +1910,11 @@
             "bearerAuth": []
           }
         ],
+        "x-eolent-sortable": [
+          "sentAt"
+        ],
+        "x-eolent-filterable": [],
+        "x-eolent-searchable": false,
         "parameters": [
           {
             "name": "ticketId",
@@ -1918,11 +1923,43 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The conversation of a ticket, oldest first, with the public messages and the internal notes and the text of each (at most 500).",
+            "description": "The conversation of a ticket, oldest first, a page at a time (limit and cursor), with the public messages and the internal notes and the text of each.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1974,10 +2011,17 @@
                           "body"
                         ]
                       }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "nextCursor"
                   ]
                 }
               }

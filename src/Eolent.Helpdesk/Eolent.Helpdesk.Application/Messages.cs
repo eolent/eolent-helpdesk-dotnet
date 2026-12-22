@@ -30,14 +30,24 @@ public sealed record AddNote(string? Body);
 /// <param name="Body">The text, or null when it was erased.</param>
 public sealed record MessageView(TicketMessage Message, string? Body);
 
+/// <summary>The position after which the next page of messages starts.</summary>
+public sealed record MessagePosition(DateTimeOffset SentAt, Guid Id);
+
+/// <summary>A page of messages, oldest first.</summary>
+/// <param name="Items">The rows.</param>
+/// <param name="HasMore">Whether more follow.</param>
+public sealed record MessageRows(IReadOnlyList<TicketMessage> Items, bool HasMore);
+
+/// <summary>A page of messages with their text, oldest first.</summary>
+/// <param name="Items">The messages.</param>
+/// <param name="HasMore">Whether more follow.</param>
+public sealed record MessagePage(IReadOnlyList<MessageView> Items, bool HasMore);
+
 /// <summary>The persistence the message use cases need.</summary>
 public interface IMessageStore
 {
-    /// <summary>The most messages one reading returns.</summary>
-    public const int MaxPerTicket = 500;
-
-    /// <summary>The messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out.</summary>
-    Task<IReadOnlyList<TicketMessage>> GetAsync(Guid ticketId, bool publicOnly, CancellationToken cancellationToken);
+    /// <summary>A page of the messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out.</summary>
+    Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken);
 
     /// <summary>Starts tracking a message.</summary>
     void Add(TicketMessage message);
@@ -168,17 +178,20 @@ public sealed class MessageService(
         return message;
     }
 
-    /// <summary>The messages of a ticket with their text, oldest first; the notes only when <paramref name="includeNotes"/> (the support side).</summary>
-    public async Task<IReadOnlyList<MessageView>> ReadAsync(Guid ticketId, bool includeNotes, CancellationToken cancellationToken)
+    /// <summary>
+    /// A page of the messages of a ticket with their text, oldest first; the notes only when <paramref name="includeNotes"/> (the support side). Opening a text is an audit entry of the files module, so a
+    /// page is small on purpose.
+    /// </summary>
+    public async Task<MessagePage> ReadAsync(Guid ticketId, bool includeNotes, int limit, MessagePosition? after, CancellationToken cancellationToken)
     {
-        var rows = await store.GetAsync(ticketId, !includeNotes, cancellationToken).ConfigureAwait(false);
-        var views = new List<MessageView>(rows.Count);
-        foreach (var row in rows)
+        var rows = await store.GetAsync(ticketId, !includeNotes, limit, after, cancellationToken).ConfigureAwait(false);
+        var views = new List<MessageView>(rows.Items.Count);
+        foreach (var row in rows.Items)
         {
             views.Add(new MessageView(row, await bodies.ReadAsync(row, cancellationToken).ConfigureAwait(false)));
         }
 
-        return views;
+        return new MessagePage(views, rows.HasMore);
     }
 
     private async Task<TicketMessage> NewMessageAsync(Ticket ticket, string visibility, string text, CancellationToken cancellationToken)
@@ -190,7 +203,7 @@ public sealed class MessageService(
             TicketId = ticket.Id,
             Direction = MessageDirections.Out,
             Visibility = visibility,
-            AuthorKind = AuthorKinds.User,
+            AuthorKind = callers.Current?.Kind == PrincipalKind.User ? AuthorKinds.User : AuthorKinds.Agent,
             AuthorId = callers.Current?.Id,
             SentAt = now,
         };

@@ -104,7 +104,7 @@ public sealed class EfOptionStore(EolentDbContext context) : IOptionStore
 public sealed class EfMessageStore(EolentDbContext context) : IMessageStore
 {
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TicketMessage>> GetAsync(Guid ticketId, bool publicOnly, CancellationToken cancellationToken)
+    public async Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken)
     {
         var messages = context.Set<TicketMessage>().AsNoTracking().Where(m => m.TicketId == ticketId);
         if (publicOnly)
@@ -112,7 +112,14 @@ public sealed class EfMessageStore(EolentDbContext context) : IMessageStore
             messages = messages.Where(static m => m.Visibility == MessageVisibilities.Public);
         }
 
-        return await messages.OrderBy(static m => m.SentAt).ThenBy(static m => m.Id).Take(IMessageStore.MaxPerTicket).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (after is not null)
+        {
+            var (at, id) = (after.SentAt, after.Id);
+            messages = messages.Where(m => m.SentAt > at || (m.SentAt == at && m.Id.CompareTo(id) > 0));
+        }
+
+        var page = await messages.OrderBy(static m => m.SentAt).ThenBy(static m => m.Id).Take(limit + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new MessageRows(page.Take(limit).ToList(), page.Count > limit);
     }
 
     /// <inheritdoc />
