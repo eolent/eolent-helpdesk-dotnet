@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Eolent.Helpdesk.Application;
+using Eolent.Helpdesk.Domain;
+using Eolent.Kernel.AspNetCore;
+using Eolent.Kernel.Errors;
+using Eolent.Kernel.Manifests;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Eolent.Helpdesk.Api;
+
+/// <summary>A ticket as the API shows it. No message text and no address: the module's events and logs never carry them either (PRD M3).</summary>
+public sealed record TicketResponse(
+    Guid Id,
+    long Number,
+    string Subject,
+    string RequesterKind,
+    Guid RequesterId,
+    Guid? CompanyId,
+    string Status,
+    string Priority,
+    string? Category,
+    Guid? TeamId,
+    Guid? AssigneeId,
+    string Channel,
+    DateTimeOffset LastMessageAt,
+    DateTimeOffset? SolvedAt,
+    DateTimeOffset? ClosedAt,
+    string Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>The envelope of a list of tickets (spec/api-conventions.md section 5).</summary>
+public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, string? NextCursor, int? TotalCount = null);
+
+/// <summary>Body of <c>helpdeskTicketsSetStatus</c>.</summary>
+public sealed record SetTicketStatusBody(string? Status);
+
+/// <summary>One change of a ticket.</summary>
+public sealed record TicketChangeResponse(string Field, string? From, string? To, DateTimeOffset At, Guid? By, string Source);
+
+/// <summary>The history of a ticket.</summary>
+public sealed record TicketHistoryResponse(IReadOnlyList<TicketChangeResponse> Items);
+
+/// <summary>A value of an option list.</summary>
+public sealed record OptionResponse(Guid Id, string Kind, string Code, IReadOnlyDictionary<string, string> Names, int Position, bool Active, string Version);
+
+/// <summary>The values of an option list.</summary>
+public sealed record OptionListResponse(IReadOnlyList<OptionResponse> Items);
+
+/// <summary>Body of <c>helpdeskOptionsUpdate</c>: every property is optional.</summary>
+public sealed record UpdateOptionBody(IReadOnlyDictionary<string, string>? Names, int? Position, bool? Active);
+
+/// <summary>The operations of the module, each declared once with <c>EolentOperation</c> (run the tests with <c>EOLENT_UPDATE_MANIFESTS=1</c> to rewrite the manifest <c>operations</c>).</summary>
+public static class HelpdeskEndpoints
+{
+    /// <summary>The module's manifest name.</summary>
+    public const string Module = "helpdesk";
+
+    private const string TicketCursor = "helpdesk-tickets";
+
+    private static readonly ListQuerySpec TicketSpec = new()
+    {
+        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester")],
+        Sortable = ["createdAt"],
+        DefaultSort = new ListSort("createdAt", Descending: true),
+    };
+
+    /// <summary>Maps the operations of the module.</summary>
+    public static IEndpointRouteBuilder MapEolentHelpdesk(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        endpoints.MapGet("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, ListCursorCodec, Task<IResult>>)ListTicketsAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester].")
+            .EolentList(TicketSpec)
+            .Produces<TicketListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, Task<IResult>>)CreateTicketAsync)
+            .RequirePermission("Helpdesk.Tickets.Create")
+            .EolentOperation(Module, "helpdeskTicketsCreate", Tenancy.TenantScoped, "Ticket", "Open a ticket: a requester (kind and id) and a subject are required. The ticket gets the next number of the tenant.")
+            .Idempotent()
+            .Accepts<CreateTicket>("application/json")
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}", (Func<string, HttpContext, TicketService, Task<IResult>>)GetTicketAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsGet", Tenancy.TenantScoped, "Ticket", "One ticket.")
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/tickets/{ticketId}", (Func<string, HttpContext, TicketService, Task<IResult>>)UpdateTicketAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee or company (JSON Merge Patch); a closed ticket is refused with 409.")
+            .Accepts<UpdateTicket>("application/merge-patch+json", "application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/set-status", (Func<string, HttpContext, TicketService, Task<IResult>>)SetStatusAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsSetStatus", Tenancy.TenantScoped, "Ticket", "Move a ticket between open, waitingForRequester, waitingForThirdParty and solved; new and closed are never set by hand, and a closed ticket is refused with 409.")
+            .Accepts<SetTicketStatusBody>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/history", (Func<string, HttpContext, TicketService, Task<IResult>>)HistoryAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsHistory", Tenancy.TenantScoped, "Ticket", "The changes of a ticket (status, priority, assignee, category, company), oldest first.")
+            .Produces<TicketHistoryResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/options/{kind}", (Func<string, HttpContext, OptionService, Task<IResult>>)ListOptionsAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskOptionsList", Tenancy.TenantScoped, "Option", "The values of one list (category, closeReason, statusName): the active ones, or every one with includeInactive=true.")
+            .Produces<OptionListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/options/{kind}", (Func<string, HttpContext, OptionService, Task<IResult>>)CreateOptionAsync)
+            .RequirePermission("Helpdesk.Options.Manage")
+            .EolentOperation(Module, "helpdeskOptionsCreate", Tenancy.TenantScoped, "Option", "Add a value to a list; the code is unique within the list. The statusName list is fixed and refuses it.")
+            .Idempotent()
+            .Accepts<CreateOption>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<OptionResponse>(StatusCodes.Status201Created);
+        endpoints.MapPatch("/api/v1/helpdesk/option-values/{optionId}", (Func<string, HttpContext, OptionService, Task<IResult>>)UpdateOptionAsync)
+            .RequirePermission("Helpdesk.Options.Manage")
+            .EolentOperation(Module, "helpdeskOptionsUpdate", Tenancy.TenantScoped, "Option", "Change the names, the position or the active flag of a value; a value in use is deactivated, never removed. A status keeps its place and stays on: only its names change.")
+            .Accepts<UpdateOptionBody>("application/json")
+            .RequiresIfMatch()
+            .EmitsETag()
+            .Produces<OptionResponse>(StatusCodes.Status200OK);
+        return endpoints;
+    }
+
+    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt);
+
+    private static OptionResponse Show(OptionValue o) => new(o.Id, o.Kind, o.Code, OptionService.NamesOf(o), o.Position, o.Active, o.Version);
+
+    private static Guid ParseId(string text) => Guid.TryParse(text, out var id) ? id : throw EolentException.NotFound();
+
+    private static async Task<byte[]> ReadBodyAsync(HttpContext context)
+    {
+        using var buffer = new MemoryStream();
+        await context.Request.Body.CopyToAsync(buffer, context.RequestAborted).ConfigureAwait(false);
+        return buffer.ToArray();
+    }
+
+    private static async Task<IResult> CreateTicketAsync(HttpContext context, TicketService service)
+    {
+        var request = await context.Request.ReadFromJsonAsync<CreateTicket>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var ticket = await service.CreateAsync(request, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Created($"/api/v1/helpdesk/tickets/{ticket.Id}", Show(ticket));
+    }
+
+    private static async Task<IResult> GetTicketAsync(string ticketId, HttpContext context, TicketService service)
+    {
+        var ticket = await service.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(Show(ticket));
+    }
+
+    private static async Task<IResult> UpdateTicketAsync(string ticketId, HttpContext context, TicketService service)
+    {
+        var ticket = await service.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+
+        // The precondition comes before the body is looked at: a stale or missing If-Match is 412 or 428 whatever the body says.
+        context.Request.CheckIfMatch(ticket);
+        var body = JsonSerializer.Deserialize<JsonElement>(await ReadBodyAsync(context).ConfigureAwait(false));
+
+        // A property that cannot be patched (the requester, the channel, the number, the status) is refused by name, never silently ignored.
+        var unknown = body.ValueKind == JsonValueKind.Object ? body.EnumerateObject().Select(static p => p.Name).Where(static n => !TicketService.PatchNames.Contains(n)).ToList() : [];
+        if (unknown.Count > 0)
+        {
+            throw new EolentValidationException([.. unknown.Select(static n => ValidationItem.Invalid(n))]);
+        }
+
+        await service.UpdateAsync(ticket, MergePatch.Read(body, TicketService.PatchNames), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(Show(ticket));
+    }
+
+    private static async Task<IResult> SetStatusAsync(string ticketId, HttpContext context, TicketService service)
+    {
+        var ticket = await service.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(ticket);
+        var body = await context.Request.ReadFromJsonAsync<SetTicketStatusBody>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        await service.SetStatusAsync(ticket, body.Status, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(Show(ticket));
+    }
+
+    private static async Task<IResult> HistoryAsync(string ticketId, HttpContext context, TicketService service)
+    {
+        var ticket = await service.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var items = await service.HistoryAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new TicketHistoryResponse([.. items.Select(static c => new TicketChangeResponse(c.Field, c.FromValue, c.ToValue, c.ChangedAt, c.ChangedBy, c.Source))]));
+    }
+
+    private static async Task<IResult> ListTicketsAsync(HttpContext context, TicketService service, ListCursorCodec codec)
+    {
+        var request = ListQueryParser.Parse(context.Request, TicketSpec);
+        if (request.Sort.Count != 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending)
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("sort")]);
+        }
+
+        string? One(string name) => request.Equal.TryGetValue(name, out var values) ? Convert.ToString(values[0], CultureInfo.InvariantCulture) : null;
+        Guid? ReadGuid(string name, string? text) => text is null ? null : Guid.TryParse(text, out var parsed) ? parsed : throw new EolentValidationException([ValidationItem.InvalidParameter(name)]);
+        var status = One("status");
+        if (status is not null && !TicketStatuses.All.Contains(status))
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("filter[status]")]);
+        }
+
+        var priority = One("priority");
+        if (priority is not null && !TicketPriorities.All.Contains(priority))
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("filter[priority]")]);
+        }
+
+        var assignee = One("assignee");
+        var assigneeId = assignee is null or "none" ? null : ReadGuid("filter[assignee]", assignee);
+        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")));
+        TicketPosition? after = null;
+        if (request.Cursor is not null)
+        {
+            var position = codec.Decode(TicketCursor, request, request.Cursor);
+            if (position is null || position.Count != 2 || !Guid.TryParse(position[1], out var id)
+                || !DateTimeOffset.TryParse(position[0], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var created))
+            {
+                throw new EolentValidationException([ValidationItem.InvalidParameter("cursor")]);
+            }
+
+            after = new TicketPosition(created, id);
+        }
+
+        int? total = request.IncludeTotal ? await service.CountAsync(filter, context.RequestAborted).ConfigureAwait(false) : null;
+        var page = await service.ListAsync(filter, request.Limit, after, context.RequestAborted).ConfigureAwait(false);
+        string? next = page.HasMore ? codec.Encode(TicketCursor, request, [MergePatch.Stamp(page.Items[^1].CreatedAt), page.Items[^1].Id.ToString()]) : null;
+        return Results.Json(new TicketListResponse([.. page.Items.Select(Show)], next, total));
+    }
+
+    private static async Task<IResult> ListOptionsAsync(string kind, HttpContext context, OptionService service)
+    {
+        var all = string.Equals(context.Request.Query["includeInactive"], "true", StringComparison.OrdinalIgnoreCase);
+        var values = await service.ListAsync(kind, all, context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new OptionListResponse([.. values.Select(Show)]));
+    }
+
+    private static async Task<IResult> CreateOptionAsync(string kind, HttpContext context, OptionService service)
+    {
+        var request = await context.Request.ReadFromJsonAsync<CreateOption>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var value = await service.CreateAsync(kind, request, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(value);
+        return Results.Created($"/api/v1/helpdesk/option-values/{value.Id}", Show(value));
+    }
+
+    private static async Task<IResult> UpdateOptionAsync(string optionId, HttpContext context, OptionService service)
+    {
+        var value = await service.GetRequiredAsync(ParseId(optionId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(value);
+        var body = await context.Request.ReadFromJsonAsync<UpdateOptionBody>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        await service.UpdateAsync(value, body.Names, body.Position, body.Active, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(value);
+        return Results.Ok(Show(value));
+    }
+}

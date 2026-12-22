@@ -1,0 +1,391 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using Eolent.Helpdesk.Contracts;
+using Eolent.Helpdesk.Domain;
+using Eolent.Identity.Contracts;
+using Eolent.Kernel.Audit;
+using Eolent.Kernel.Authorization;
+using Eolent.Kernel.Errors;
+using Eolent.Kernel.Identifiers;
+using Eolent.Kernel.Outbox;
+using Eolent.Kernel.Persistence;
+
+namespace Eolent.Helpdesk.Application;
+
+/// <summary>The position after which the next page of tickets starts.</summary>
+public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
+
+/// <summary>What a list of tickets is narrowed by.</summary>
+/// <param name="Status">One status, or null for every one that is not closed.</param>
+/// <param name="AssigneeId">One assignee, or null.</param>
+/// <param name="Unassigned">True for tickets with no assignee.</param>
+/// <param name="Priority">One priority, or null.</param>
+/// <param name="Category">One category code, or null.</param>
+/// <param name="RequesterId">One requester, or null.</param>
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId);
+
+/// <summary>A page of tickets, newest first.</summary>
+public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
+
+/// <summary>What a client sends to open a ticket (PRD T1): a requester, a subject and, optionally, the rest. The first message arrives with the step that adds messages.</summary>
+/// <param name="RequesterKind">One of <c>person</c>, <c>lead</c>, <c>user</c>.</param>
+/// <param name="RequesterId">The requester.</param>
+/// <param name="Subject">The subject, up to 255 characters.</param>
+/// <param name="Priority">The priority code; <c>normal</c> when empty.</param>
+/// <param name="Category">A code of the tenant's list of categories.</param>
+/// <param name="CompanyId">A Parties company.</param>
+/// <param name="AssigneeId">An active user who works the ticket.</param>
+/// <param name="Channel"><c>agent</c> (the default) or <c>api</c>; the other channels are set by the module itself.</param>
+public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, string? Subject, string? Priority = null, string? Category = null, Guid? CompanyId = null, Guid? AssigneeId = null, string? Channel = null);
+
+/// <summary>The fields a client may change on a ticket (PRD T4) as a merge patch: an absent field is left alone and <c>null</c> clears it. The requester, the channel, the number and the status are not here: the status has its own action.</summary>
+/// <param name="Subject">The subject, up to 255 characters.</param>
+/// <param name="Priority">The priority code.</param>
+/// <param name="Category">A code of the tenant's list of categories; null clears it.</param>
+/// <param name="AssigneeId">An active user; null clears it.</param>
+/// <param name="CompanyId">A Parties company; null clears it.</param>
+public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId);
+
+/// <summary>The persistence the ticket use cases need.</summary>
+public interface ITicketStore
+{
+    /// <summary>One tracked ticket, or null.</summary>
+    Task<Ticket?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>A page of tickets.</summary>
+    Task<TicketPage> ListAsync(TicketFilter filter, int limit, TicketPosition? after, CancellationToken cancellationToken);
+
+    /// <summary>How many tickets match.</summary>
+    Task<int> CountAsync(TicketFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>The changes of a ticket, oldest first.</summary>
+    Task<IReadOnlyList<TicketChange>> GetHistoryAsync(Guid ticketId, CancellationToken cancellationToken);
+
+    /// <summary>The tenant's counter, tracked; null before the first ticket.</summary>
+    Task<TicketCounter?> GetCounterAsync(CancellationToken cancellationToken);
+
+    /// <summary>Starts tracking a new ticket.</summary>
+    void Add(Ticket ticket);
+
+    /// <summary>Starts tracking a change.</summary>
+    void Add(TicketChange change);
+
+    /// <summary>Starts tracking the tenant's first counter.</summary>
+    void Add(TicketCounter counter);
+}
+
+/// <summary>The data of the events of a ticket: ids and codes only, never a subject, an address or a name (PRD M3).</summary>
+/// <param name="TicketId">The ticket.</param>
+public sealed record TicketEventData(Guid TicketId);
+
+/// <summary>The data of <c>helpdesk.ticket.created</c>.</summary>
+/// <param name="TicketId">The ticket.</param>
+/// <param name="Channel">Where it came from.</param>
+/// <param name="TeamId">The team, or null.</param>
+/// <param name="Priority">The priority code.</param>
+/// <param name="Category">The category code, or null.</param>
+public sealed record TicketCreatedEventData(Guid TicketId, string Channel, Guid? TeamId, string Priority, string? Category);
+
+/// <summary>The data of the events that carry an old and a new code (status and priority).</summary>
+/// <param name="TicketId">The ticket.</param>
+/// <param name="From">The code before.</param>
+/// <param name="To">The code after.</param>
+public sealed record TicketCodeChangedEventData(Guid TicketId, string From, string To);
+
+/// <summary>The data of <c>helpdesk.ticket.assigned</c>.</summary>
+/// <param name="TicketId">The ticket.</param>
+/// <param name="TeamId">The team now, or null.</param>
+/// <param name="AssigneeId">The assignee now, or null.</param>
+public sealed record TicketAssignedEventData(Guid TicketId, Guid? TeamId, Guid? AssigneeId);
+
+/// <summary>The names of the events of the module (PRD section 7).</summary>
+public static class HelpdeskEvents
+{
+    /// <summary>A ticket was opened.</summary>
+    public const string TicketCreated = "helpdesk.ticket.created";
+
+    /// <summary>The team or assignee changed.</summary>
+    public const string TicketAssigned = "helpdesk.ticket.assigned";
+
+    /// <summary>The status changed.</summary>
+    public const string TicketStatusChanged = "helpdesk.ticket.status-changed";
+
+    /// <summary>The priority changed.</summary>
+    public const string TicketPriorityChanged = "helpdesk.ticket.priority-changed";
+
+    /// <summary>The ticket moved to solved.</summary>
+    public const string TicketSolved = "helpdesk.ticket.solved";
+}
+
+/// <summary>The ticket use cases (PRD T1, T2, T4, T7, X1, X2, X3).</summary>
+public sealed class TicketService(
+    ITicketStore store,
+    OptionService options,
+    IPrincipalDirectory directory,
+    ICallerAccessor callers,
+    IUnitOfWork unit,
+    IOutbox outbox,
+    IAuditTrail audit,
+    IIdGenerator ids,
+    TimeProvider time) : IHelpdesk
+{
+    /// <summary>The names a ticket patch may carry.</summary>
+    public static IReadOnlyList<string> PatchNames { get; } = ["subject", "priority", "category", "assigneeId", "companyId"];
+
+    private const string Module = "helpdesk";
+    private const string Entity = "Ticket";
+    private const int SubjectLength = 255;
+
+    /// <inheritdoc />
+    public async Task<Guid> OpenTicketAsync(NewTicket ticket, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        var created = await CreateAsync(new CreateTicket(ticket.RequesterKind, ticket.RequesterId, ticket.Subject, ticket.Priority, ticket.Category, ticket.CompanyId, null, TicketChannels.Api), cancellationToken).ConfigureAwait(false);
+        return created.Id;
+    }
+
+    /// <inheritdoc />
+    public async Task<TicketInfo?> GetTicketAsync(Guid ticketId, CancellationToken cancellationToken)
+    {
+        var ticket = await store.GetAsync(ticketId, cancellationToken).ConfigureAwait(false);
+        return ticket is null ? null : new TicketInfo(ticket.Id, ticket.Number, ticket.Status, ticket.Priority, ticket.AssigneeId);
+    }
+
+    /// <summary>Opens a ticket: checks the request, takes the next number of the tenant and commits (a race on the number or the token is repeated, PRD X3).</summary>
+    public async Task<Ticket> CreateAsync(CreateTicket request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var subject = CheckSubject(request.Subject);
+        var kind = request.RequesterKind?.Trim() ?? string.Empty;
+        if (!RequesterKinds.All.Contains(kind))
+        {
+            throw new EolentValidationException([ValidationItem.Invalid("requesterKind")]);
+        }
+
+        if (request.RequesterId is not { } requester || requester == Guid.Empty)
+        {
+            throw new EolentValidationException([ValidationItem.Invalid("requesterId")]);
+        }
+
+        if (kind == RequesterKinds.User && !await IsActiveUserAsync(requester, cancellationToken).ConfigureAwait(false))
+        {
+            throw new EolentValidationException([ValidationItem.Invalid("requesterId")]);
+        }
+
+        var priority = CheckPriority(request.Priority) ?? TicketPriorities.Normal;
+        var category = await options.RequireActiveAsync(OptionKinds.Category, HelpdeskText.Clean(request.Category), "category", cancellationToken).ConfigureAwait(false);
+        var assignee = request.AssigneeId is { } given ? await RequireAssigneeAsync(given, cancellationToken).ConfigureAwait(false) : (Guid?)null;
+        var channel = HelpdeskText.Clean(request.Channel) ?? TicketChannels.Agent;
+        if (channel is not (TicketChannels.Agent or TicketChannels.Api))
+        {
+            throw new EolentValidationException([ValidationItem.Invalid("channel")]);
+        }
+
+        try
+        {
+            return await HelpdeskTransactions.RunAsync(unit, async token =>
+        {
+            // Everything that changes is rebuilt on every attempt: a repeat starts with a clean change tracker.
+            var counter = await store.GetCounterAsync(token).ConfigureAwait(false);
+            if (counter is null)
+            {
+                counter = new TicketCounter { Id = ids.NewId() };
+                store.Add(counter);
+            }
+
+            counter.LastNumber++;
+            var now = time.GetUtcNow();
+            var ticket = new Ticket
+            {
+                Id = ids.NewId(),
+                Number = counter.LastNumber,
+                Subject = subject,
+                RequesterKind = kind,
+                RequesterId = requester,
+                CompanyId = request.CompanyId,
+                Status = TicketStatuses.New,
+                Priority = priority,
+                Category = category,
+                AssigneeId = assignee,
+                Channel = channel,
+                Token = NewToken(),
+                LastMessageAt = now,
+                CreatedBy = callers.Current?.Id,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            store.Add(ticket);
+            audit.RecordAction(Module, Entity, ticket.Id.ToString(), "create");
+            outbox.Publish(HelpdeskEvents.TicketCreated, new TicketCreatedEventData(ticket.Id, ticket.Channel, ticket.TeamId, ticket.Priority, ticket.Category), ticket.Id.ToString());
+            if (assignee is not null)
+            {
+                store.Add(Change(ticket, TicketFields.Assignee, null, assignee.Value.ToString()));
+                outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
+            }
+
+            await unit.CommitAsync(token).ConfigureAwait(false);
+            return ticket;
+        }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (UniqueViolationException)
+        {
+            // A race on the number or the token that survived the repeats is a conflict the caller repeats, never a 500 (PRD X3).
+            throw EolentException.Of(HelpdeskErrors.Conflict, 409);
+        }
+    }
+
+    /// <summary>One ticket, or a not found error.</summary>
+    public async Task<Ticket> GetRequiredAsync(Guid id, CancellationToken cancellationToken)
+        => await store.GetAsync(id, cancellationToken).ConfigureAwait(false) ?? throw EolentException.NotFound();
+
+    /// <summary>A page of tickets.</summary>
+    public Task<TicketPage> ListAsync(TicketFilter filter, int limit, TicketPosition? after, CancellationToken cancellationToken) => store.ListAsync(filter, limit, after, cancellationToken);
+
+    /// <summary>How many tickets match.</summary>
+    public Task<int> CountAsync(TicketFilter filter, CancellationToken cancellationToken) => store.CountAsync(filter, cancellationToken);
+
+    /// <summary>The changes of a ticket, oldest first.</summary>
+    public Task<IReadOnlyList<TicketChange>> HistoryAsync(Guid id, CancellationToken cancellationToken) => store.GetHistoryAsync(id, cancellationToken);
+
+    /// <summary>Changes the subject, priority, category, assignee or company by a merge patch and commits (PRD T4). A closed ticket takes no change.</summary>
+    public async Task UpdateAsync(Ticket ticket, MergePatch patch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(patch);
+        RefuseClosed(ticket);
+        var subject = patch.Has("subject") ? CheckSubject(patch.Apply("subject", ticket.Subject)) : ticket.Subject;
+        var priority = patch.Has("priority") ? CheckPriority(patch.Apply("priority", ticket.Priority)) ?? throw new EolentValidationException([ValidationItem.Invalid("priority")]) : ticket.Priority;
+        var category = patch.Has("category")
+            ? await options.RequireActiveAsync(OptionKinds.Category, HelpdeskText.Clean(patch.Apply("category", ticket.Category)), "category", cancellationToken).ConfigureAwait(false)
+            : ticket.Category;
+        var assignee = patch.Has("assigneeId") ? await ReadAssigneeAsync(patch.Apply("assigneeId", null), cancellationToken).ConfigureAwait(false) : ticket.AssigneeId;
+        var company = patch.Has("companyId") ? ReadId(patch.Apply("companyId", null), "companyId") : ticket.CompanyId;
+
+        var changes = new List<TicketChange>();
+        if (priority != ticket.Priority)
+        {
+            changes.Add(Change(ticket, TicketFields.Priority, ticket.Priority, priority));
+            outbox.Publish(HelpdeskEvents.TicketPriorityChanged, new TicketCodeChangedEventData(ticket.Id, ticket.Priority, priority), ticket.Id.ToString());
+        }
+
+        if (assignee != ticket.AssigneeId)
+        {
+            changes.Add(Change(ticket, TicketFields.Assignee, ticket.AssigneeId?.ToString(), assignee?.ToString()));
+            outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
+        }
+
+        if (category != ticket.Category)
+        {
+            changes.Add(Change(ticket, TicketFields.Category, ticket.Category, category));
+        }
+
+        if (company != ticket.CompanyId)
+        {
+            changes.Add(Change(ticket, TicketFields.Company, ticket.CompanyId?.ToString(), company?.ToString()));
+        }
+
+        ticket.Subject = subject;
+        ticket.Priority = priority;
+        ticket.Category = category;
+        ticket.AssigneeId = assignee;
+        ticket.CompanyId = company;
+        ticket.UpdatedAt = time.GetUtcNow();
+        foreach (var change in changes)
+        {
+            store.Add(change);
+        }
+
+        audit.RecordAction(Module, Entity, ticket.Id.ToString(), "update");
+        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Moves a ticket to <c>open</c>, <c>waitingForRequester</c>, <c>waitingForThirdParty</c> or <c>solved</c> (PRD T2). An agent never sets <c>new</c> or <c>closed</c>; a closed ticket takes no change.
+    /// </summary>
+    public async Task SetStatusAsync(Ticket ticket, string? status, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        RefuseClosed(ticket);
+        if (status is null || !TicketStatuses.AgentSettable.Contains(status))
+        {
+            throw EolentException.Of(HelpdeskErrors.TicketStatusInvalid, 422, ("from", ticket.Status), ("to", status ?? string.Empty));
+        }
+
+        if (status == ticket.Status)
+        {
+            return;
+        }
+
+        var from = ticket.Status;
+        var now = time.GetUtcNow();
+        ticket.Status = status;
+        ticket.UpdatedAt = now;
+        if (status == TicketStatuses.Solved)
+        {
+            ticket.SolvedAt = now;
+        }
+
+        store.Add(Change(ticket, TicketFields.Status, from, status));
+        audit.RecordAction(Module, Entity, ticket.Id.ToString(), "set-status");
+        outbox.Publish(HelpdeskEvents.TicketStatusChanged, new TicketCodeChangedEventData(ticket.Id, from, status), ticket.Id.ToString());
+        if (status == TicketStatuses.Solved)
+        {
+            outbox.Publish(HelpdeskEvents.TicketSolved, new TicketEventData(ticket.Id), ticket.Id.ToString());
+        }
+
+        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void RefuseClosed(Ticket ticket)
+    {
+        if (TicketStatuses.IsClosed(ticket.Status))
+        {
+            throw EolentException.Of(HelpdeskErrors.TicketClosed, 409);
+        }
+    }
+
+    private static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+
+    private static string CheckSubject(string? subject)
+    {
+        var clean = HelpdeskText.Clean(subject);
+        return clean is null || clean.Length > SubjectLength ? throw new EolentValidationException([ValidationItem.Invalid("subject")]) : clean;
+    }
+
+    private static string? CheckPriority(string? priority)
+    {
+        var clean = HelpdeskText.Clean(priority);
+        return clean is null ? null : TicketPriorities.All.Contains(clean) ? clean : throw new EolentValidationException([ValidationItem.Invalid("priority")]);
+    }
+
+    private static Guid? ReadId(string? text, string path)
+        => text is null ? null : Guid.TryParse(text, CultureInfo.InvariantCulture, out var id) && id != Guid.Empty ? id : throw new EolentValidationException([ValidationItem.Invalid(path)]);
+
+    private TicketChange Change(Ticket ticket, string field, string? from, string? to) => new()
+    {
+        Id = ids.NewId(),
+        TicketId = ticket.Id,
+        Field = field,
+        FromValue = from,
+        ToValue = to,
+        ChangedAt = time.GetUtcNow(),
+        ChangedBy = callers.Current?.Id,
+        Source = ChangeSources.User,
+    };
+
+    private async Task<bool> IsActiveUserAsync(Guid id, CancellationToken cancellationToken)
+        => (await directory.GetContactsAsync([id], cancellationToken).ConfigureAwait(false)).Count > 0;
+
+    private async Task<Guid> RequireAssigneeAsync(Guid id, CancellationToken cancellationToken)
+        => await IsActiveUserAsync(id, cancellationToken).ConfigureAwait(false)
+            ? id
+            : throw new EolentValidationException([new ValidationItem(HelpdeskErrors.AssigneeInvalid, "assigneeId", null, null)]);
+
+    private async Task<Guid?> ReadAssigneeAsync(string? text, CancellationToken cancellationToken)
+        => ReadId(text, "assigneeId") is { } id ? await RequireAssigneeAsync(id, cancellationToken).ConfigureAwait(false) : null;
+}

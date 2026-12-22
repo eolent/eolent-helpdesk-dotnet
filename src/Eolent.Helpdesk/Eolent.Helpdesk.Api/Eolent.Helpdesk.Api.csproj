@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Helpdesk.Api</RootNamespace>
+    <Description>The Helpdesk module: its manifest, its registration and its operations.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel.AspNetCore" />
+    <PackageReference Include="Eolent.Kernel" />
+    <PackageReference Include="Eolent.Kernel.Data" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="module.json" />
+    <EmbeddedResource Include="i18n\*.json" LogicalName="i18n/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eolent.Helpdesk.Application\Eolent.Helpdesk.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Contracts\Eolent.Helpdesk.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Infrastructure\Eolent.Helpdesk.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
