@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Helpdesk.Infrastructure</RootNamespace>
+    <Description>The Helpdesk module's store over EF Core: its tables.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel.Data" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Application\Eolent.Helpdesk.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Contracts\Eolent.Helpdesk.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Domain\Eolent.Helpdesk.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

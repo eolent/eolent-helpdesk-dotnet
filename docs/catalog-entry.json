@@ -1,0 +1,35 @@
+{
+  "name": "helpdesk",
+  "displayName": "Helpdesk",
+  "summary": "Tickets for a support or service desk: e-mail and web channels, teams, assignment and rules, due times, a knowledge base and a portal, on top of the CRM and Parties.",
+  "keywords": [
+    "helpdesk",
+    "tickets",
+    "support",
+    "service desk",
+    "knowledge base",
+    "portal",
+    "customers"
+  ],
+  "contract": {
+    "prd": "docs/prd/helpdesk.md",
+    "erd": "docs/erd/helpdesk.md"
+  },
+  "licence": "Apache-2.0",
+  "settings": [],
+  "implementations": {
+    "dotnet": {
+      "repository": "https://github.com/eolent/eolent-helpdesk-dotnet",
+      "package": "Eolent.Helpdesk",
+      "kernel": ">=VERSION <NEXT_MINOR",
+      "module": "Eolent.Helpdesk.Api.HelpdeskModule",
+      "endpoints": "MapEolentHelpdesk"
+    },
+    "react": {
+      "repository": "https://github.com/eolent/eolent-helpdesk-react",
+      "package": "@eolent/helpdesk",
+      "kernel": ">=VERSION <NEXT_MINOR",
+      "module": "helpdeskModule"
+    }
+  }
+}

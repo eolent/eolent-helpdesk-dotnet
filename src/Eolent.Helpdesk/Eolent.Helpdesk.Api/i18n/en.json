@@ -1,0 +1,16 @@
+{
+  "Helpdesk.Tickets.StatusInvalid.Title": "The status cannot be set",
+  "Helpdesk.Tickets.StatusInvalid.Detail": "A ticket cannot move from {from} to {to}.",
+  "Helpdesk.Tickets.Closed.Title": "The ticket is closed",
+  "Helpdesk.Tickets.Closed.Detail": "A closed ticket takes no more changes.",
+  "Helpdesk.Options.Unknown.Title": "Unknown value",
+  "Helpdesk.Options.Unknown.Detail": "The value is not an active value of the list {kind}.",
+  "Helpdesk.Options.CodeTaken.Title": "The code is taken",
+  "Helpdesk.Options.CodeTaken.Detail": "The list already has a value with the code {code}.",
+  "Helpdesk.Options.Fixed.Title": "The list is fixed",
+  "Helpdesk.Options.Fixed.Detail": "The codes of this list are fixed; only the names can be changed.",
+  "Helpdesk.Request.Conflict.Title": "Someone else changed the same data",
+  "Helpdesk.Request.Conflict.Detail": "Repeat the request.",
+  "Helpdesk.Assignee.Invalid.Title": "The assignee is not valid",
+  "Helpdesk.Assignee.Invalid.Detail": "Choose an active user as the assignee."
+}

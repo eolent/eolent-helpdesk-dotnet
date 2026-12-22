@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels the run of the commit it replaces; runs on main are never cancelled.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      # The module's tests and the architecture rules. Tests marked [Trait("Category", "Database")] need a real database and run in the data jobs below.
+      - run: dotnet test --no-build -c Release --filter "Category!=Database"
+      - name: Pack (proves every source project packs)
+        run: dotnet pack --no-build -c Release -o artifacts
+      - name: Check the packages (metadata, readme, icon, licence, symbols, prefix)
+        run: python3 build/check-packages.py artifacts
+      - name: The module manifest has the version of the packages
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)
+          manifest=$(python3 -c 'import json; print(json.load(open("src/Eolent.Helpdesk/Eolent.Helpdesk.Api/module.json"))["version"])')
+          [[ "$version" == "$manifest" ]] || { echo "module.json has version $manifest, the packages $version: they must be equal (hub ADR 0004)."; exit 1; }
+      - name: The release gate refuses what it should
+        run: build/check-release-version.sh --self-test
+
+  # Formatting (CONTRIBUTING.md): the code is laid out as `dotnet format` lays it out, by the rules in .editorconfig (the same as in eolent-dotnet). The build already fails on
+  # the code-style and naming rules (EnforceCodeStyleInBuild); this job also checks whitespace, line breaks and the order of usings. Fix a failure with `dotnet format`.
+  format:
+    name: format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - name: Whitespace and usings
+        run: dotnet format whitespace Eolent.Helpdesk.sln --no-restore --verify-no-changes
+      - name: Code style and naming
+        run: dotnet format style Eolent.Helpdesk.sln --no-restore --verify-no-changes
+
+  data:
+    name: data (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, sqlserver]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - name: The data contract on a real ${{ matrix.database }} (Docker, Testcontainers)
+        run: dotnet test --no-build -c Release --filter "Database=${{ matrix.database }}"
+
+  licences:
+    name: licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore
+      - run: dotnet restore
+      - name: Check dependency licences against ADR 0005
+        run: >
+          dotnet nuget-license
+          -i Eolent.Helpdesk.sln
+          -t
+          -a allowed-licenses.json
+          -mapping license-url-mappings.json
+          -override license-overrides.json
+          -ignore license-ignored-packages.json
+          -o Table
+
+  # Every requirement of the module's PRD has a test that names it (hub docs/prd/README.md), except those a later step of the plan builds; they are listed and shrink with each step.
+  # The hub commit is pinned, so a change of the PRD reaches this check as a deliberate update of HUB_REF.
+  requirements:
+    name: requirements have tests
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: 3f2c3c6fedeb81db9c061fad181618647bace980
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: "Helpdesk (the allowed list is what the plan has not built yet)"
+        run: node hub/scripts/requirements-check.mjs hub/docs/prd/helpdesk.md tests/Eolent.Helpdesk.Tests tests/Shared/HelpdeskContract --module helpdesk --fail-on-missing --allow-missing T5,T6,T8,T9,M1,M2,M3,M4,M5,CH1,CH2,CH3,CH4,CH5,CH6,CH7,PO1,PO2,PO3,PO4,AS1,AS2,AS3,AS4,AS5,TR1,TR2,TR3,DU1,DU2,DU3,DU4,DU5,KB1,KB2,KB3,KB4,SR1,TM1,TE1,TE2,SA1,R1,R2,R3,R4,R5,Q1,Q2,Q3,Q4,Q5,Q6,Q7,D1,D2,D3,K1,K2,K3,K4

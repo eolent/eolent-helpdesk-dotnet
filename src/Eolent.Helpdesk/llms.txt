@@ -1,0 +1,8 @@
+# Eolent.Helpdesk
+
+The Helpdesk add-on of Eolent: tickets for a support or service desk and, step by step, messages, channels, teams, rules, due times, a knowledge base, a portal and reports.
+
+- Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity module.
+- Other modules open tickets through IHelpdesk.OpenTicketAsync (package Eolent.Helpdesk.Contracts).
+- API: /api/v1/helpdesk/tickets, /api/v1/helpdesk/options/{kind}; every change needs If-Match, every creation an Idempotency-Key.
+- Specification: docs/prd/helpdesk.md and docs/erd/helpdesk.md in https://github.com/eolent/eolent.

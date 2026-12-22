@@ -1,0 +1,28 @@
+# AGENTS.md: the Helpdesk module
+
+Read the repository's [AGENTS.md](../../AGENTS.md) first. The specification is the hub's PRD `docs/prd/helpdesk.md` and ERD `docs/erd/helpdesk.md`; the plan is built in steps (CHANGELOG says what exists).
+
+## What it does
+
+Tickets (one question or problem of one requester): number, subject, status, priority, category, assignee, company, history; the lists a tenant keeps (categories, close reasons, the names of the six statuses). Later messages, channels, teams, assignment, triggers and time-based rules, due times, the knowledge base, saved replies, time entries, ratings, the portal and reports.
+
+## Layers
+
+| Project | Holds | References |
+|---|---|---|
+| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `OptionValue`), status, priority and channel codes | the kernel |
+| `Eolent.Helpdesk.Contracts` | `IHelpdesk` and what other modules may use | nothing |
+| `Eolent.Helpdesk.Application` | `TicketService`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
+| `Eolent.Helpdesk.Infrastructure` | `HelpdeskModel` (tables `helpdesk_*`), the EF stores | Application, Domain, Contracts |
+| `Eolent.Helpdesk.Api` | `module.json`, `HelpdeskModule`, `MapEolentHelpdesk()`, `i18n/` (en, cs) | Application, Infrastructure, Contracts |
+| `Eolent.Helpdesk` | the package that references the layers | |
+
+## Rules that are easy to break
+
+1. **A ticket number is taken from `TicketCounter` in the transaction that creates the ticket** (`HelpdeskTransactions.RunAsync`, serialisable, repeated after a unique violation); the unique indexes on `(tenantId, number)` and `(tenantId, token)` are the net. A violation that survives the repeats is `Helpdesk.Request.Conflict` (409), never a 500 (PRD X3). Everything that changes is rebuilt on every attempt.
+2. **Events and logs carry ids and codes only**, never a subject, an address, a name or a message text (PRD M3). The subject is a sensitive property of the entity.
+3. **A closed ticket takes no change** (`Helpdesk.Tickets.Closed`); an agent never sets `new` or `closed`. The lead-to-person change (T9) and erasure (D1) are the only changes a closed ticket takes, and arrive with their steps.
+4. **A ticket is never deleted** (T7).
+5. **The six status codes are fixed.** The `statusName` list only renames; it refuses a new code, a position and the active flag (T3). Other lists install their defaults on first read; a value in use is deactivated, never removed; a code never changes.
+6. **Every change needs `If-Match`** and every creation an idempotency key (X1, X2).
+7. After changing an endpoint run the tests with `EOLENT_UPDATE_MANIFESTS=1` and `EOLENT_UPDATE_OPENAPI=1` as the repository guide says, and commit both files.

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Helpdesk</RootNamespace>
+    <Description>The Eolent Helpdesk module: install this package and add HelpdeskModule.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eolent.Helpdesk.Api\Eolent.Helpdesk.Api.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Application\Eolent.Helpdesk.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Contracts\Eolent.Helpdesk.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Domain\Eolent.Helpdesk.Domain.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Infrastructure\Eolent.Helpdesk.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

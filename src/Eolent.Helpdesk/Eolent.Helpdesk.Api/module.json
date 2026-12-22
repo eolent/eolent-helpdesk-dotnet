@@ -1,0 +1,230 @@
+{
+  "manifestVersion": "0.2",
+  "name": "helpdesk",
+  "version": "0.2.0-alpha.14",
+  "displayName": "Helpdesk",
+  "description": "Tickets for support and service desks: channels, teams, rules, a knowledge base and a portal, on top of the CRM and Parties (PRD docs/prd/helpdesk.md in the hub).",
+  "dependencies": [
+    {
+      "name": "identity",
+      "versionRange": ">=0.2.0-alpha.1 <0.3.0"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "Helpdesk.Tickets",
+      "displayName": "Tickets"
+    },
+    {
+      "name": "Helpdesk.Tickets.Read",
+      "displayName": "Read tickets",
+      "parent": "Helpdesk.Tickets"
+    },
+    {
+      "name": "Helpdesk.Tickets.Create",
+      "displayName": "Open tickets",
+      "parent": "Helpdesk.Tickets"
+    },
+    {
+      "name": "Helpdesk.Tickets.Update",
+      "displayName": "Change tickets",
+      "parent": "Helpdesk.Tickets"
+    },
+    {
+      "name": "Helpdesk.Options",
+      "displayName": "Lists"
+    },
+    {
+      "name": "Helpdesk.Options.Manage",
+      "displayName": "Manage categories, close reasons and status names",
+      "parent": "Helpdesk.Options"
+    }
+  ],
+  "settings": [],
+  "entities": [
+    {
+      "name": "Ticket",
+      "description": "One question or problem of one requester.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "subject"
+      ]
+    },
+    {
+      "name": "Option",
+      "description": "A value of one of the lists a tenant keeps.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    }
+  ],
+  "events": [
+    {
+      "name": "helpdesk.ticket.created",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "A ticket was opened."
+    },
+    {
+      "name": "helpdesk.ticket.assigned",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The team or assignee changed."
+    },
+    {
+      "name": "helpdesk.ticket.status-changed",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The status changed."
+    },
+    {
+      "name": "helpdesk.ticket.priority-changed",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The priority changed."
+    },
+    {
+      "name": "helpdesk.ticket.solved",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The ticket moved to solved."
+    }
+  ],
+  "jobs": [],
+  "errors": [
+    {
+      "code": "Helpdesk.Tickets.StatusInvalid",
+      "status": 422,
+      "description": "The ticket cannot move to that status.",
+      "arguments": [
+        "from",
+        "to"
+      ]
+    },
+    {
+      "code": "Helpdesk.Tickets.Closed",
+      "status": 409,
+      "description": "The ticket is closed and takes no more changes."
+    },
+    {
+      "code": "Helpdesk.Options.Unknown",
+      "status": 400,
+      "description": "The value is not an active value of the list.",
+      "arguments": [
+        "kind"
+      ]
+    },
+    {
+      "code": "Helpdesk.Options.CodeTaken",
+      "status": 409,
+      "description": "The code is already used in the list.",
+      "arguments": [
+        "code"
+      ]
+    },
+    {
+      "code": "Helpdesk.Options.Fixed",
+      "status": 422,
+      "description": "The codes of this list are fixed: only the names change."
+    },
+    {
+      "code": "Helpdesk.Request.Conflict",
+      "status": 409,
+      "description": "Someone else changed the same data at the same moment; repeat the request."
+    },
+    {
+      "code": "Helpdesk.Assignee.Invalid",
+      "status": 400,
+      "description": "The assignee is not an active user."
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "helpdeskOptionsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/option-values/{optionId}",
+      "description": "Change the names, the position or the active flag of a value; a value in use is deactivated, never removed. A status keeps its place and stays on: only its names change.",
+      "permission": "Helpdesk.Options.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Option"
+    },
+    {
+      "operationId": "helpdeskOptionsList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/options/{kind}",
+      "description": "The values of one list (category, closeReason, statusName): the active ones, or every one with includeInactive=true.",
+      "tenancy": "tenantScoped",
+      "entity": "Option"
+    },
+    {
+      "operationId": "helpdeskOptionsCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/options/{kind}",
+      "description": "Add a value to a list; the code is unique within the list. The statusName list is fixed and refuses it.",
+      "permission": "Helpdesk.Options.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Option"
+    },
+    {
+      "operationId": "helpdeskTicketsList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets",
+      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester].",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets",
+      "description": "Open a ticket: a requester (kind and id) and a subject are required. The ticket gets the next number of the tenant.",
+      "permission": "Helpdesk.Tickets.Create",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}",
+      "description": "One ticket.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}",
+      "description": "Change the subject, priority, category, assignee or company (JSON Merge Patch); a closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsSetStatus",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/actions/set-status",
+      "description": "Move a ticket between open, waitingForRequester, waitingForThirdParty and solved; new and closed are never set by hand, and a closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsHistory",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/history",
+      "description": "The changes of a ticket (status, priority, assignee, category, company), oldest first.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    }
+  ],
+  "localization": {
+    "defaultCulture": "en",
+    "resources": [
+      "i18n/en.json",
+      "i18n/cs.json"
+    ]
+  }
+}

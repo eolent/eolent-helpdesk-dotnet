@@ -1,0 +1,33 @@
+using System;
+using Eolent.Helpdesk.Application;
+using Eolent.Helpdesk.Contracts;
+using Eolent.Helpdesk.Infrastructure;
+using Eolent.Kernel.Data;
+using Eolent.Kernel.Modules;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Eolent.Helpdesk.Api;
+
+/// <summary>
+/// The Helpdesk module: tickets, their history and the lists a tenant keeps (the steps of the plan add messages, channels, teams, rules, the knowledge base and the rest one by one). Add it with
+/// <c>builder.AddModule(new HelpdeskModule())</c> after the identity, settings and jobs modules (the CRM, Parties and mail modules are optional); it registers its own model (<c>IModuleModel</c>). Map the
+/// operations with <c>endpoints.MapEolentHelpdesk()</c> and call <c>AddEolentListQueries()</c> for their cursors.
+/// </summary>
+public sealed class HelpdeskModule : EolentModule
+{
+    /// <inheritdoc />
+    public override void ConfigureServices(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IModuleModel, HelpdeskModel>());
+        services.TryAddScoped<IOptionStore, EfOptionStore>();
+        services.TryAddScoped<OptionService>();
+        services.TryAddScoped<ITicketStore, EfTicketStore>();
+        services.TryAddScoped<TicketService>();
+
+        // Other modules use this one only through its Contracts project (ADR 0009).
+        services.TryAddScoped<IHelpdesk>(static provider => provider.GetRequiredService<TicketService>());
+    }
+}

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Helpdesk.Application</RootNamespace>
+    <Description>Use cases of the Helpdesk module.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel" />
+    <PackageReference Include="Eolent.Kernel.Validation" />
+    <PackageReference Include="Eolent.Identity.Contracts" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Contracts\Eolent.Helpdesk.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Helpdesk.Domain\Eolent.Helpdesk.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
