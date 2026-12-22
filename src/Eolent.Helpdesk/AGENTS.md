@@ -4,15 +4,15 @@ Read the repository's [AGENTS.md](../../AGENTS.md) first. The specification is t
 
 ## What it does
 
-Tickets (one question or problem of one requester): number, subject, status, priority, category, assignee, company, history; the lists a tenant keeps (categories, close reasons, the names of the six statuses). Later messages, channels, teams, assignment, triggers and time-based rules, due times, the knowledge base, saved replies, time entries, ratings, the portal and reports.
+Tickets (one question or problem of one requester): number, subject, status, priority, category, assignee, company, history, messages and internal notes; the lists a tenant keeps (categories, close reasons, the names of the six statuses). Later channels, teams, assignment, triggers and time-based rules, due times, the knowledge base, saved replies, time entries, ratings, the portal and reports.
 
 ## Layers
 
 | Project | Holds | References |
 |---|---|---|
-| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `OptionValue`), status, priority and channel codes | the kernel |
+| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `TicketMessage`, `OptionValue`), status, priority and channel codes | the kernel |
 | `Eolent.Helpdesk.Contracts` | `IHelpdesk` and what other modules may use | nothing |
-| `Eolent.Helpdesk.Application` | `TicketService`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
+| `Eolent.Helpdesk.Application` | `TicketService`, `MessageService`, `MessageBodies`, `IMessageTimeline`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
 | `Eolent.Helpdesk.Infrastructure` | `HelpdeskModel` (tables `helpdesk_*`), the EF stores | Application, Domain, Contracts |
 | `Eolent.Helpdesk.Api` | `module.json`, `HelpdeskModule`, `MapEolentHelpdesk()`, `i18n/` (en, cs) | Application, Infrastructure, Contracts |
 | `Eolent.Helpdesk` | the package that references the layers | |
@@ -26,3 +26,4 @@ Tickets (one question or problem of one requester): number, subject, status, pri
 5. **The six status codes are fixed.** The `statusName` list only renames; it refuses a new code, a position and the active flag (T3). Other lists install their defaults on first read; a value in use is deactivated, never removed; a code never changes.
 6. **Every change needs `If-Match`** and every creation an idempotency key (X1, X2).
 7. After changing an endpoint run the tests with `EOLENT_UPDATE_MANIFESTS=1` and `EOLENT_UPDATE_OPENAPI=1` as the repository guide says, and commit both files.
+8. **The text of a message is a file of the files module** (`MessageBodies`, owner type `Helpdesk.TicketMessage`), never a column, and never in a log, event, audit entry or exception message (PRD M2, M3). A note (`visibility` `internal`) is never shown to a requester, never sent and never passed to `IMessageTimeline` (M1). Adding a message joins one unit of work with the file, the ticket's last-message time, the status change and the event.

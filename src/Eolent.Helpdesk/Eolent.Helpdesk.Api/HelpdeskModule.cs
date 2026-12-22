@@ -11,7 +11,7 @@ namespace Eolent.Helpdesk.Api;
 
 /// <summary>
 /// The Helpdesk module: tickets, their history and the lists a tenant keeps (the steps of the plan add messages, channels, teams, rules, the knowledge base and the rest one by one). Add it with
-/// <c>builder.AddModule(new HelpdeskModule())</c> after the identity, settings and jobs modules (the CRM, Parties and mail modules are optional); it registers its own model (<c>IModuleModel</c>). Map the
+/// <c>builder.AddModule(new HelpdeskModule())</c> after the identity, settings, files and jobs modules (the CRM, Parties and mail modules are optional); it registers its own model (<c>IModuleModel</c>). Map the
 /// operations with <c>endpoints.MapEolentHelpdesk()</c> and call <c>AddEolentListQueries()</c> for their cursors.
 /// </summary>
 public sealed class HelpdeskModule : EolentModule
@@ -26,6 +26,12 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<OptionService>();
         services.TryAddScoped<ITicketStore, EfTicketStore>();
         services.TryAddScoped<TicketService>();
+        services.TryAddScoped<IMessageStore, EfMessageStore>();
+        services.TryAddScoped<MessageBodies>();
+        services.TryAddScoped<MessageService>();
+
+        // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
+        services.TryAddSingleton<IMessageTimeline, NoMessageTimeline>();
 
         // Other modules use this one only through its Contracts project (ADR 0009).
         services.TryAddScoped<IHelpdesk>(static provider => provider.GetRequiredService<TicketService>());

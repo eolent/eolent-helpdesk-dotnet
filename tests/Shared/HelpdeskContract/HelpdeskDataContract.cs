@@ -51,6 +51,17 @@ public abstract class HelpdeskDataContract
         public Caller? Current { get; } = new Caller(PrincipalKind.User, Ann, TenantA);
     }
 
+    private sealed class HostEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+
+        public string ApplicationName { get; set; } = "helpdesk-contract";
+
+        public string ContentRootPath { get; set; } = System.IO.Path.GetTempPath();
+
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -66,9 +77,10 @@ public abstract class HelpdeskDataContract
             services.AddSingleton(clock);
         }
 
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new HostEnvironment());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton<ITenantDirectory, ActiveTenants>();
-        services.AddEolent(m => m.AddModule(new Eolent.Audit.Api.AuditModule()).AddModule(new Eolent.Identity.Api.IdentityModule()).AddModule(new Eolent.Settings.Api.SettingsModule()).AddModule(new HelpdeskModule()));
+        services.AddEolent(m => m.AddModule(new Eolent.Audit.Api.AuditModule()).AddModule(new Eolent.Identity.Api.IdentityModule()).AddModule(new Eolent.Settings.Api.SettingsModule()).AddModule(new Eolent.Files.Api.FilesModule(new Eolent.Files.Application.FilesOptions { Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "helpdesk-contract-files-" + Guid.NewGuid().ToString("N")) })).AddModule(new HelpdeskModule()));
         services.AddEolentTenancy();
         services.AddEolentAuthorization();
         services.AddEolentData<Context>((_, options) => UseProvider(options, database));
@@ -84,6 +96,13 @@ public abstract class HelpdeskDataContract
         using var scope = AmbientTenantContext.Use(tenant);
         await using var services = host.CreateAsyncScope();
         return await work(services.ServiceProvider.GetRequiredService<TicketService>());
+    }
+
+    private static async Task<T> InMessagesAsync<T>(ServiceProvider host, Guid tenant, Func<TicketService, MessageService, Task<T>> work)
+    {
+        using var scope = AmbientTenantContext.Use(tenant);
+        await using var services = host.CreateAsyncScope();
+        return await work(services.ServiceProvider.GetRequiredService<TicketService>(), services.ServiceProvider.GetRequiredService<MessageService>());
     }
 
     private static CreateTicket Request(string subject) => new(RequesterKinds.User, Ann, subject);
@@ -173,5 +192,30 @@ public abstract class HelpdeskDataContract
         {
             Assert.Equal([7L, 6, 5, 4, 3, 2, 1], seen);
         }
+    }
+
+    [Fact]
+    [Trait("requirement", "M2")]
+    public async Task Messages_keep_their_text_in_files_and_are_read_back_oldest_first_and_per_tenant_on_a_real_database()
+    {
+        await using var host = NewHost();
+        var ticket = await InScopeAsync(host, TenantA, s => s.CreateAsync(Request("Conversation"), CancellationToken.None));
+        for (var index = 0; index < 3; index++)
+        {
+            var text = "Message " + index;
+            await InMessagesAsync(host, TenantA, async (tickets, messages) =>
+                await (index == 1
+                    ? messages.NoteAsync(await tickets.GetRequiredAsync(ticket.Id, CancellationToken.None), new AddNote(text), CancellationToken.None)
+                    : messages.ReplyAsync(await tickets.GetRequiredAsync(ticket.Id, CancellationToken.None), new AddMessage(text), CancellationToken.None)));
+        }
+
+        var all = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, CancellationToken.None));
+        var publicOnly = await InMessagesAsync(host, TenantA, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: false, CancellationToken.None));
+        var otherTenant = await InMessagesAsync(host, TenantB, (_, messages) => messages.ReadAsync(ticket.Id, includeNotes: true, CancellationToken.None));
+
+        Assert.Equal(["Message 0", "Message 1", "Message 2"], all.Select(static v => v.Body));
+        Assert.Equal(["Message 0", "Message 2"], publicOnly.Select(static v => v.Body));
+        Assert.Empty(otherTenant);
+        Assert.All(all, static v => Assert.NotNull(v.Message.BodyFileId));
     }
 }

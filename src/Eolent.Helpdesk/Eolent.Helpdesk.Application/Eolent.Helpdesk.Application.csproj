@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Eolent.Kernel" />
     <PackageReference Include="Eolent.Kernel.Validation" />
+    <PackageReference Include="Eolent.Files.Contracts" />
     <PackageReference Include="Eolent.Identity.Contracts" />
     <ProjectReference Include="..\Eolent.Helpdesk.Contracts\Eolent.Helpdesk.Contracts.csproj" />
     <ProjectReference Include="..\Eolent.Helpdesk.Domain\Eolent.Helpdesk.Domain.csproj" />

@@ -49,6 +49,12 @@ public sealed record TicketChangeResponse(string Field, string? From, string? To
 /// <summary>The history of a ticket.</summary>
 public sealed record TicketHistoryResponse(IReadOnlyList<TicketChangeResponse> Items);
 
+/// <summary>A message or note of a ticket with its text. The text is in the response only: no log, trace, event or audit entry of the module carries it (PRD M3).</summary>
+public sealed record MessageResponse(Guid Id, string Direction, string Visibility, string AuthorKind, Guid? AuthorId, DateTimeOffset SentAt, string? Body);
+
+/// <summary>The conversation of a ticket, oldest first.</summary>
+public sealed record MessageListResponse(IReadOnlyList<MessageResponse> Items);
+
 /// <summary>A value of an option list.</summary>
 public sealed record OptionResponse(Guid Id, string Kind, string Code, IReadOnlyDictionary<string, string> Names, int Position, bool Active, string Version);
 
@@ -114,6 +120,24 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsHistory", Tenancy.TenantScoped, "Ticket", "The changes of a ticket (status, priority, assignee, category, company), oldest first.")
             .Produces<TicketHistoryResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/messages", (Func<string, HttpContext, TicketService, MessageService, Task<IResult>>)ListMessagesAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsMessages", Tenancy.TenantScoped, "TicketMessage", "The conversation of a ticket, oldest first, with the public messages and the internal notes and the text of each (at most 500).")
+            .Produces<MessageListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/messages", (Func<string, HttpContext, TicketService, MessageService, Task<IResult>>)ReplyAsync)
+            .RequirePermission("Helpdesk.Tickets.Reply")
+            .EolentOperation(Module, "helpdeskTicketsReply", Tenancy.TenantScoped, "TicketMessage", "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409.")
+            .Idempotent()
+            .Accepts<AddMessage>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<MessageResponse>(StatusCodes.Status201Created);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/notes", (Func<string, HttpContext, TicketService, MessageService, Task<IResult>>)NoteAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsNote", Tenancy.TenantScoped, "TicketMessage", "Add an internal note: never shown to the requester, never sent, never on the CRM timeline, and it does not change the status. A closed ticket is refused with 409.")
+            .Idempotent()
+            .Accepts<AddNote>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<MessageResponse>(StatusCodes.Status201Created);
         endpoints.MapGet("/api/v1/helpdesk/options/{kind}", (Func<string, HttpContext, OptionService, Task<IResult>>)ListOptionsAsync)
             .RequireAuthenticatedCaller()
             .EolentOperation(Module, "helpdeskOptionsList", Tenancy.TenantScoped, "Option", "The values of one list (category, closeReason, statusName): the active ones, or every one with includeInactive=true.")
@@ -245,6 +269,33 @@ public static class HelpdeskEndpoints
         var page = await service.ListAsync(filter, request.Limit, after, context.RequestAborted).ConfigureAwait(false);
         string? next = page.HasMore ? codec.Encode(TicketCursor, request, [MergePatch.Stamp(page.Items[^1].CreatedAt), page.Items[^1].Id.ToString()]) : null;
         return Results.Json(new TicketListResponse([.. page.Items.Select(Show)], next, total));
+    }
+
+    private static MessageResponse Show(TicketMessage m, string? body) => new(m.Id, m.Direction, m.Visibility, m.AuthorKind, m.AuthorId, m.SentAt, body);
+
+    private static async Task<IResult> ListMessagesAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var items = await messages.ReadAsync(ticket.Id, includeNotes: true, context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new MessageListResponse([.. items.Select(static v => Show(v.Message, v.Body))]));
+    }
+
+    private static async Task<IResult> ReplyAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var request = await context.Request.ReadFromJsonAsync<AddMessage>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var message = await messages.ReplyAsync(ticket, request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/tickets/{ticket.Id}/messages", Show(message, request.Body?.Trim()));
+    }
+
+    private static async Task<IResult> NoteAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var request = await context.Request.ReadFromJsonAsync<AddNote>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var message = await messages.NoteAsync(ticket, request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/tickets/{ticket.Id}/messages", Show(message, request.Body?.Trim()));
     }
 
     private static async Task<IResult> ListOptionsAsync(string kind, HttpContext context, OptionService service)

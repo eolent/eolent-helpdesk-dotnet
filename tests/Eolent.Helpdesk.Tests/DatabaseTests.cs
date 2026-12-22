@@ -25,7 +25,7 @@ public sealed class SchemaContext(DbContextOptions<SchemaContext> options, IEnum
 
 internal static class Models
 {
-    public static IModuleModel[] All() => [new AuditModel(), new IdentityModel(), new SettingsModel(), new HelpdeskModel()];
+    public static IModuleModel[] All() => [new AuditModel(), new IdentityModel(), new SettingsModel(), new Eolent.Files.Infrastructure.FilesModel(), new HelpdeskModel()];
 }
 
 /// <summary>One PostgreSQL server for all tests of the collection.</summary>
