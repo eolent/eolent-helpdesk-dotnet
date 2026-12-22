@@ -198,7 +198,7 @@ public static class HelpdeskEndpoints
     private static async Task<IResult> ListTicketsAsync(HttpContext context, TicketService service, ListCursorCodec codec)
     {
         var request = ListQueryParser.Parse(context.Request, TicketSpec);
-        if (request.Sort.Count > 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending)
+        if (request.Sort.Count != 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending)
         {
             throw new EolentValidationException([ValidationItem.InvalidParameter("sort")]);
         }

@@ -120,4 +120,32 @@ public abstract class HelpdeskDataContract
         Assert.Equal([1L, 2L, 1L], [a1.Number, a2.Number, b1.Number]);
         Assert.Null(await InScopeAsync(host, TenantB, s => s.GetRequiredAsync(a1.Id, CancellationToken.None).ContinueWith(static t => t.IsFaulted ? null : t.Result, TaskScheduler.Default)));
     }
+
+    [Fact]
+    [Trait("requirement", "T1")]
+    public async Task The_list_pages_through_every_ticket_once_newest_first_on_a_real_database()
+    {
+        await using var host = NewHost();
+        for (var index = 0; index < 7; index++)
+        {
+            await InScopeAsync(host, TenantA, s => s.CreateAsync(Request("Ticket " + index), CancellationToken.None));
+        }
+
+        var seen = new List<long>();
+        TicketPosition? after = null;
+        for (var page = 0; page < 10; page++)
+        {
+            var current = after;
+            var result = await InScopeAsync(host, TenantA, s => s.ListAsync(new TicketFilter(null, null, false, null, null, null), 3, current, CancellationToken.None));
+            seen.AddRange(result.Items.Select(static t => t.Number));
+            if (!result.HasMore)
+            {
+                break;
+            }
+
+            after = new TicketPosition(result.Items[^1].CreatedAt, result.Items[^1].Id);
+        }
+
+        Assert.Equal([7L, 6, 5, 4, 3, 2, 1], seen);
+    }
 }
