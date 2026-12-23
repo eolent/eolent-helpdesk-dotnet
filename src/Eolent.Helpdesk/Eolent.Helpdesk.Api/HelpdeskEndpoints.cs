@@ -263,6 +263,11 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).")
             .Produces<TimeEntryListResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/time-entries/{entryId}", (Func<string, HttpContext, TimeService, Task<IResult>>)GetTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTimeGet", Tenancy.TenantScoped, "TimeEntry", "One time entry.")
+            .EmitsETag()
+            .Produces<TimeEntryResponse>(StatusCodes.Status200OK);
         endpoints.MapPatch("/api/v1/helpdesk/time-entries/{entryId}", (Func<string, HttpContext, TimeService, Task<IResult>>)UpdateTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskTimeUpdate", Tenancy.TenantScoped, "TimeEntry", "Change an entry; its author or a holder of Helpdesk.Time.Manage may (403 otherwise); an empty note clears the note; the ticket must be open (409).")
@@ -448,6 +453,13 @@ public static class HelpdeskEndpoints
         var entry = await service.LogAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(entry);
         return Results.Created($"/api/v1/helpdesk/time-entries/{entry.Id}", Show(entry));
+    }
+
+    private static async Task<IResult> GetTimeAsync(string entryId, HttpContext context, TimeService service)
+    {
+        var entry = await service.GetRequiredAsync(ParseId(entryId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(entry);
+        return Results.Ok(Show(entry));
     }
 
     private static async Task<IResult> UpdateTimeAsync(string entryId, HttpContext context, TimeService service)

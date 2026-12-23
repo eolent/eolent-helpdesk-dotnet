@@ -92,7 +92,7 @@ public sealed class TimeService(ITimeStore store, TicketService tickets, ICaller
         };
         store.Add(entry);
         audit.RecordAction(Module, Entity, entry.Id.ToString(), "create");
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
         return entry;
     }
 

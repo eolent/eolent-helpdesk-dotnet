@@ -594,6 +594,15 @@
       "entity": "TimeEntry"
     },
     {
+      "operationId": "helpdeskTimeGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/time-entries/{entryId}",
+      "description": "One time entry.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
       "operationId": "helpdeskTimeUpdate",
       "method": "PATCH",
       "path": "/api/v1/helpdesk/time-entries/{entryId}",

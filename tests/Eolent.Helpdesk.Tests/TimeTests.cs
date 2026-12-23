@@ -29,12 +29,7 @@ public sealed class TimeTests
     }
 
     private static async Task<string> EtagAsync(HttpClient client, string entryUrl)
-    {
-        // The entry has no GET of its own: its version comes from the list that holds it.
-        var list = await HelpdeskHost.ReadAsync(await client.GetAsync("/api/v1/helpdesk/time-entries"));
-        var id = entryUrl.Split('/').Last();
-        return "\"" + list.GetProperty("items").EnumerateArray().Single(e => e.GetProperty("id").GetString() == id).GetProperty("version").GetString() + "\"";
-    }
+        => (await client.GetAsync(entryUrl)).Headers.ETag!.ToString();
 
     private static async Task<string> TicketAsync(HttpClient client, string subject = "Printer")
     {
@@ -121,6 +116,7 @@ public sealed class TimeTests
         var ticket = await TicketAsync(ann);
         var made = await HelpdeskHost.ReadAsync(await PostAsync(dora, $"/api/v1/helpdesk/tickets/{ticket}/time-entries", new { minutes = 30, workDate = "2026-12-01", note = "first" }));
         var url = "/api/v1/helpdesk/time-entries/" + made.GetProperty("id").GetString();
+        Assert.Equal(30, (await HelpdeskHost.ReadAsync(await dora.GetAsync(url))).GetProperty("minutes").GetInt32());
 
         // Dora's own entry: she changes it, an empty note clears the note.
         var changed = await WithEtagAsync(dora, HttpMethod.Patch, url, new { minutes = 40, note = "", billable = true });
