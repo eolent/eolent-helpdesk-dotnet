@@ -124,6 +124,10 @@ public sealed class MailTests
         Assert.Equal("I am the requester.", intruder.GetProperty("body").GetString());
         Assert.Equal(JsonValueKind.Null, intruder.GetProperty("authorId").ValueKind);
 
+        // Writing once does not make a stranger known: a second message of the intruder is still not the requester's word.
+        await host.ReceiveAsync(Mail("<s2b@x>", from: "intruder@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), text: "Again."));
+        Assert.Equal("waitingForRequester", (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("status").GetString());
+
         // A person copied on a message of the ticket is known from then on.
         await host.ReceiveAsync(Mail("<s3@x>", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), cc: ["colleague@example.test"]));
         await host.ReceiveAsync(Mail("<s4@x>", from: "colleague@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), text: "Me too."));

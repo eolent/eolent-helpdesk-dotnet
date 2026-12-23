@@ -90,7 +90,7 @@ public interface IMailStore
     /// <summary>One tracked blocked sender, or null.</summary>
     Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>Whether this comparison key is the address of a participant of any stored message of the ticket.</summary>
+    /// <summary>Whether this comparison key is the address of a participant of a message of the ticket that was accepted (one with an author).</summary>
     Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken);
 
     /// <summary>Starts tracking a participant.</summary>
