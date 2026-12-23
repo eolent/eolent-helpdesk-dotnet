@@ -27,6 +27,9 @@ public static class HelpdeskErrors
     /// <summary>Someone else changed the same data at the same moment (PRD X3): 409, repeat the request.</summary>
     public const string Conflict = "Helpdesk.Request.Conflict";
 
+    /// <summary>Two tickets of different requesters cannot be merged (PRD T6): 422.</summary>
+    public const string MergeRequesterDiffers = "Helpdesk.Merge.RequesterDiffers";
+
     /// <summary>A ticket already has the most links (PRD T5): 422.</summary>
     public const string LinksLimit = "Helpdesk.Links.Limit";
 

@@ -284,6 +284,13 @@ public sealed class InboundMailHandler(
         var looping = await IsLoopingAsync(fromKey, now, cancellationToken).ConfigureAwait(false);
 
         var ticket = await FindTicketAsync(message, recipients, cancellationToken).ConfigureAwait(false);
+
+        // A message to a merged ticket belongs to the ticket it was merged into (PRD T6); a chain of merges is followed to its end.
+        for (var hops = 0; ticket is { MergedIntoId: { } into } && hops < 10; hops++)
+        {
+            ticket = await tickets.FindAsync(into, cancellationToken).ConfigureAwait(false);
+        }
+
         if (ticket is { Spam: true })
         {
             // A reply to a ticket marked as spam is more of the same: it opens nothing and is not stored (PRD T8).

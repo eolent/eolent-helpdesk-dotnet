@@ -131,6 +131,9 @@ public static class HelpdeskEvents
     /// <summary>The ticket moved to solved.</summary>
     public const string TicketSolved = "helpdesk.ticket.solved";
 
+    /// <summary>The ticket was merged into another (PRD T6).</summary>
+    public const string TicketMerged = "helpdesk.ticket.merged";
+
     /// <summary>A public message was added.</summary>
     public const string TicketReplied = "helpdesk.ticket.replied";
 }

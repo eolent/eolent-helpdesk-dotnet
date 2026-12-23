@@ -16,5 +16,7 @@
   "Helpdesk.Mail.Processing.Title": "Stále se zpracovává",
   "Helpdesk.Mail.Processing.Detail": "První doručení této zprávy se ještě zpracovává, zkuste to později.",
   "Helpdesk.Links.Limit.Title": "Příliš mnoho odkazů",
-  "Helpdesk.Links.Limit.Detail": "Tiket může mít nejvýše dvacet odkazů."
+  "Helpdesk.Links.Limit.Detail": "Tiket může mít nejvýše dvacet odkazů.",
+  "Helpdesk.Merge.RequesterDiffers.Title": "Různí žadatelé",
+  "Helpdesk.Merge.RequesterDiffers.Detail": "Sloučit lze jen tikety téhož žadatele."
 }

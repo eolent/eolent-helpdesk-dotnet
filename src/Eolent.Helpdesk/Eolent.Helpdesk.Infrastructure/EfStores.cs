@@ -245,3 +245,15 @@ public sealed class EfLinkStore(EolentDbContext context) : ILinkStore
     /// <inheritdoc />
     public void Remove(TicketLink link) => context.Set<TicketLink>().Remove(link);
 }
+
+/// <summary>The merge store over the application's context.</summary>
+public sealed class EfMergeStore(EolentDbContext context) : IMergeStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketMessage>> GetMessagesAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TicketMessage>().Where(m => m.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketLink>> GetLinksAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TicketLink>().Where(l => l.TicketId == ticketId || l.TargetTicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+}
