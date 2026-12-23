@@ -10,9 +10,9 @@ Tickets (one question or problem of one requester): number, subject, status, pri
 
 | Project | Holds | References |
 |---|---|---|
-| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `TicketMessage`, `OptionValue`), status, priority and channel codes | the kernel |
+| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `TicketMessage`, `MessageParticipant`, `SupportAddress`, `BlockedSender`, `LoopGuard`, `OptionValue`), status, priority and channel codes | the kernel |
 | `Eolent.Helpdesk.Contracts` | `IHelpdesk` and what other modules may use | nothing |
-| `Eolent.Helpdesk.Application` | `TicketService`, `MessageService`, `MessageBodies`, `IMessageTimeline`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
+| `Eolent.Helpdesk.Application` | `TicketService`, `MessageService`, `MessageBodies`, `IMessageTimeline`, `InboundMailHandler`, `ChannelService`, `IRequesterDirectory`, `TicketMail`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
 | `Eolent.Helpdesk.Infrastructure` | `HelpdeskModel` (tables `helpdesk_*`), the EF stores | Application, Domain, Contracts |
 | `Eolent.Helpdesk.Api` | `module.json`, `HelpdeskModule`, `MapEolentHelpdesk()`, `i18n/` (en, cs) | Application, Infrastructure, Contracts |
 | `Eolent.Helpdesk` | the package that references the layers | |
@@ -27,3 +27,5 @@ Tickets (one question or problem of one requester): number, subject, status, pri
 6. **Every change needs `If-Match`** and every creation an idempotency key (X1, X2).
 7. After changing an endpoint run the tests with `EOLENT_UPDATE_MANIFESTS=1` and `EOLENT_UPDATE_OPENAPI=1` as the repository guide says, and commit both files.
 8. **The text of a message is a file of the files module** (`MessageBodies`, owner type `Helpdesk.TicketMessage`), never a column, and never in a log, event, audit entry or exception message (PRD M2, M3). A note (`visibility` `internal`) is never shown to a requester, never sent and never passed to `IMessageTimeline` (M1). Adding a message joins one unit of work with the file, the ticket's last-message time, the status change and the event.
+9. **Inbound mail runs inside the incoming-webhook helper's unit of work, which commits** (`InboundMailHandler`; ADR 0035): the handler never commits and never retries. A race on a ticket number or a `Message-ID` ends in a unique violation, the delivery fails and the provider repeats it; the unique index on `(tenantId, messageId)` is what makes a mail count once (PRD X2). Addresses of a message are only in `MessageParticipant` and never in a log, event or audit entry; the audit entries of the mail part carry ids and the words of `MailActions`, nothing else.
+10. **A requester of a mail is named by `IRequesterDirectory`**, never by a copy of an address in a ticket. Until a CRM adapter is registered the default knows nobody and a mail that would open a ticket is dropped (an answer to an existing ticket still works).

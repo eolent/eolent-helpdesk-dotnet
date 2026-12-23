@@ -79,6 +79,12 @@ public sealed class TicketMessage : ITenantScoped
     /// <summary>True for a message a machine wrote (an auto-reply, PRD R2).</summary>
     public bool Automatic { get; set; }
 
+    /// <summary>The <c>Message-ID</c> header of an e-mail, or null for a message that did not come or go by mail; unique within the tenant, so one mail is stored once (PRD X2).</summary>
+    public string? MessageId { get; set; }
+
+    /// <summary>The <c>Message-ID</c> of the mail this one answers, or null.</summary>
+    public string? InReplyTo { get; set; }
+
     /// <summary>The CRM activity logged for this message (PRD M4), or null; no foreign key.</summary>
     public Guid? CrmActivityId { get; set; }
 }

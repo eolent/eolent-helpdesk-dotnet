@@ -46,6 +46,13 @@ public abstract class HelpdeskDataContract
             => Task.FromResult<IReadOnlyList<PrincipalContact>>([.. ids.Select(static id => new PrincipalContact(id, "x@example.test", null))]);
     }
 
+    private sealed class Requesters : IRequesterDirectory
+    {
+        public Task<RequesterRef?> FindOrCreateAsync(string address, string? name, CancellationToken cancellationToken) => Task.FromResult<RequesterRef?>(new RequesterRef(RequesterKinds.Lead, Guid.Parse("11111111-0000-4000-8000-0000000000aa")));
+
+        public Task<string?> AddressOfAsync(string kind, Guid id, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    }
+
     private sealed class Callers : ICallerAccessor
     {
         public Caller? Current { get; } = new Caller(PrincipalKind.User, Ann, TenantA);
@@ -88,6 +95,7 @@ public abstract class HelpdeskDataContract
         services.AddEolentSettings();
         services.AddSingleton<IPrincipalDirectory>(new Directory());
         services.AddSingleton<ICallerAccessor>(new Callers());
+        services.AddSingleton<IRequesterDirectory>(new Requesters());
         return services.BuildServiceProvider(validateScopes: true);
     }
 
@@ -235,5 +243,67 @@ public abstract class HelpdeskDataContract
 
         Assert.Equal(["Message 0", "Message 1", "Message 2"], seen);
         Assert.All(all.Items, static v => Assert.NotNull(v.Message.BodyFileId));
+    }
+
+    private static async Task<T> InMailAsync<T>(ServiceProvider host, Guid tenant, Func<IServiceProvider, Task<T>> work)
+    {
+        using var scope = AmbientTenantContext.Use(tenant);
+        await using var services = host.CreateAsyncScope();
+        return await work(services.ServiceProvider);
+    }
+
+    private static Eolent.Kernel.Mail.InboundMailMessage Mail(string id, string to = "support@helpdesk.example.test")
+        => new(id, new Eolent.Kernel.Mail.InboundMailAddress("who@example.test"), [new Eolent.Kernel.Mail.InboundMailAddress(to)], "Help", DateTimeOffset.UtcNow, [], null, null, null, "Please help", null);
+
+    private static async Task DeliverAsync(ServiceProvider host, Guid tenant, Eolent.Kernel.Mail.InboundMailMessage message)
+        => await InMailAsync(host, tenant, async sp =>
+        {
+            foreach (var handler in sp.GetServices<Eolent.Kernel.Mail.IInboundMailHandler>())
+            {
+                await handler.HandleAsync(message, CancellationToken.None);
+            }
+
+            await sp.GetRequiredService<Eolent.Kernel.Persistence.IUnitOfWork>().CommitAsync(CancellationToken.None);
+            return 0;
+        });
+
+    [Fact]
+    [Trait("requirement", "X2")]
+    [Trait("requirement", "CH1")]
+    public async Task A_mail_delivered_at_the_same_moment_more_than_once_is_stored_once_and_belongs_to_its_tenant()
+    {
+        await using var host = NewHost();
+        await InMailAsync(host, TenantA, async sp => await sp.GetRequiredService<ChannelService>().AddSupportAddressAsync(new AddSupportAddress("support@helpdesk.example.test"), CancellationToken.None));
+        await InMailAsync(host, TenantB, async sp => await sp.GetRequiredService<ChannelService>().AddSupportAddressAsync(new AddSupportAddress("support@helpdesk.example.test"), CancellationToken.None));
+        // The first use installs the tenant's counter, as in the number race above.
+        await DeliverAsync(host, TenantA, Mail("<warm@x>"));
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            try
+            {
+                await DeliverAsync(host, TenantA, Mail("<same@x>"));
+                return true;
+            }
+            catch (Exception e) when (e is EolentException or Eolent.Kernel.Persistence.UniqueViolationException or DbUpdateException)
+            {
+                // The loser of the race hits the unique index on the message id (or on the ticket number) and is rolled back: the provider repeats the delivery.
+                return false;
+            }
+        }));
+
+        Assert.Contains(true, outcomes);
+        var counts = await InMailAsync(host, TenantA, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            return (Messages: await context.Set<TicketMessage>().CountAsync(m => m.MessageId == "<same@x>"), Tickets: await context.Set<Ticket>().CountAsync());
+        });
+        Assert.Equal(1, counts.Messages);
+        Assert.Equal(2, counts.Tickets);
+
+        // The same message id in another tenant is a different message, and a tenant sees nothing of the other's mail.
+        await DeliverAsync(host, TenantB, Mail("<same@x>"));
+        var other = await InMailAsync(host, TenantB, async sp => await sp.GetRequiredService<EolentDbContext>().Set<TicketMessage>().CountAsync());
+        Assert.Equal(1, other);
     }
 }

@@ -10,6 +10,10 @@
       "versionRange": ">=0.2.0-alpha.1 <0.3.0"
     },
     {
+      "name": "settings",
+      "versionRange": ">=0.2.0-alpha.1 <0.3.0"
+    },
+    {
       "name": "files",
       "versionRange": ">=0.2.0-alpha.13 <0.3.0"
     }
@@ -47,9 +51,34 @@
       "name": "Helpdesk.Options.Manage",
       "displayName": "Manage categories, close reasons and status names",
       "parent": "Helpdesk.Options"
+    },
+    {
+      "name": "Helpdesk.Teams",
+      "displayName": "Teams and addresses"
+    },
+    {
+      "name": "Helpdesk.Teams.Manage",
+      "displayName": "Manage teams, calendars and support addresses",
+      "parent": "Helpdesk.Teams"
     }
   ],
-  "settings": [],
+  "settings": [
+    {
+      "name": "Helpdesk.Mail.InboundSecret",
+      "displayName": "Secret of the inbound mail endpoint",
+      "description": "The secret the mail provider's inbound parse presents (HTTP Basic password, or the signing secret).",
+      "valueType": "secret",
+      "scope": "tenant"
+    },
+    {
+      "name": "Helpdesk.Mail.LoopLimit",
+      "displayName": "Messages one address may send in an hour",
+      "description": "After this many messages in an hour an address opens no tickets for an hour. The default is 20.",
+      "valueType": "integer",
+      "default": 20,
+      "scope": "tenant"
+    }
+  ],
   "entities": [
     {
       "name": "Ticket",
@@ -72,6 +101,40 @@
       "description": "A value of one of the lists a tenant keeps.",
       "tenancy": "tenantScoped",
       "auditing": true
+    },
+    {
+      "name": "MessageParticipant",
+      "description": "An address on a mail message; never audited.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "address",
+        "addressKey"
+      ]
+    },
+    {
+      "name": "SupportAddress",
+      "description": "An address at which the helpdesk receives mail.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "BlockedSender",
+      "description": "A sender from whom no ticket is opened.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "addressKey"
+      ]
+    },
+    {
+      "name": "LoopGuard",
+      "description": "The count of messages of one sender in the current hour.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "addressKey"
+      ]
     }
   ],
   "events": [
@@ -158,9 +221,41 @@
       "code": "Helpdesk.Assignee.Invalid",
       "status": 400,
       "description": "The assignee is not an active user."
+    },
+    {
+      "code": "Helpdesk.Mail.Processing",
+      "status": 409,
+      "description": "The first delivery of this message is still being processed; retry later."
     }
   ],
   "operations": [
+    {
+      "operationId": "helpdeskBlockedSendersList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/blocked-senders",
+      "description": "The senders from whom no ticket is opened.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "BlockedSender"
+    },
+    {
+      "operationId": "helpdeskBlockedSendersCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/blocked-senders",
+      "description": "Block a sender: mail from the address is dropped and counted, never stored. An address already blocked is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "BlockedSender"
+    },
+    {
+      "operationId": "helpdeskBlockedSendersDelete",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/blocked-senders/{senderId}",
+      "description": "Lift the block of a sender.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "BlockedSender"
+    },
     {
       "operationId": "helpdeskOptionsUpdate",
       "method": "PATCH",
@@ -186,6 +281,33 @@
       "permission": "Helpdesk.Options.Manage",
       "tenancy": "tenantScoped",
       "entity": "Option"
+    },
+    {
+      "operationId": "helpdeskSupportAddressesList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/support-addresses",
+      "description": "The addresses at which the helpdesk receives mail.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "SupportAddress"
+    },
+    {
+      "operationId": "helpdeskSupportAddressesCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/support-addresses",
+      "description": "Add an address at which the helpdesk receives mail; mail to it opens tickets. An address already there is refused with 409.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "SupportAddress"
+    },
+    {
+      "operationId": "helpdeskSupportAddressesDelete",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/support-addresses/{addressId}",
+      "description": "Remove a support address; mail to it opens no more tickets, and answers to tickets that carry a token still arrive.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "SupportAddress"
     },
     {
       "operationId": "helpdeskTicketsList",
@@ -245,7 +367,7 @@
       "operationId": "helpdeskTicketsMessages",
       "method": "GET",
       "path": "/api/v1/helpdesk/tickets/{ticketId}/messages",
-      "description": "The conversation of a ticket, oldest first, with the public messages and the internal notes and the text of each (at most 500).",
+      "description": "The conversation of a ticket, oldest first, a page at a time (limit and cursor), with the public messages and the internal notes and the text of each.",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "TicketMessage"

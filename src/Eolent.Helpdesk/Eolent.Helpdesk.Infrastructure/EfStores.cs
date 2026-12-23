@@ -38,6 +38,9 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
         => await context.Set<TicketChange>().AsNoTracking().Where(c => c.TicketId == ticketId).OrderBy(static c => c.ChangedAt).ThenBy(static c => c.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public Task<Ticket?> FindByTokenAsync(string token, CancellationToken cancellationToken) => context.Set<Ticket>().SingleOrDefaultAsync(t => t.Token == token, cancellationToken);
+
+    /// <inheritdoc />
     public Task<TicketCounter?> GetCounterAsync(CancellationToken cancellationToken) => context.Set<TicketCounter>().SingleOrDefaultAsync(cancellationToken);
 
     /// <inheritdoc />
@@ -124,4 +127,78 @@ public sealed class EfMessageStore(EolentDbContext context) : IMessageStore
 
     /// <inheritdoc />
     public void Add(TicketMessage message) => context.Set<TicketMessage>().Add(message);
+}
+
+/// <summary>The mail store over the application's context.</summary>
+public sealed class EfMailStore(EolentDbContext context) : IMailStore
+{
+    /// <inheritdoc />
+    public Task<bool> MessageExistsAsync(string messageId, CancellationToken cancellationToken) => context.Set<TicketMessage>().AnyAsync(m => m.MessageId == messageId, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Guid?> FindTicketByMessageIdsAsync(IReadOnlyList<string> messageIds, CancellationToken cancellationToken)
+    {
+        var ids = messageIds.Distinct(StringComparer.Ordinal).ToList();
+        var found = await context.Set<TicketMessage>().AsNoTracking().Where(m => m.MessageId != null && ids.Contains(m.MessageId)).Select(static m => new { m.MessageId, m.TicketId }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        // The first id of the list that names a stored message wins: the newest reference is the closest one.
+        foreach (var id in ids)
+        {
+            var hit = found.FirstOrDefault(f => f.MessageId == id);
+            if (hit is not null)
+            {
+                return hit.TicketId;
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public Task<Ticket?> FindTicketByTokenAsync(string token, CancellationToken cancellationToken) => context.Set<Ticket>().SingleOrDefaultAsync(t => t.Token == token, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> FindSupportKeysAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
+    {
+        var wanted = keys.Distinct(StringComparer.Ordinal).ToList();
+        var found = await context.Set<SupportAddress>().AsNoTracking().Where(a => wanted.Contains(a.AddressKey)).Select(static a => a.AddressKey).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return found.ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public Task<BlockedSender?> GetBlockedAsync(string key, CancellationToken cancellationToken) => context.Set<BlockedSender>().SingleOrDefaultAsync(b => b.AddressKey == key, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<LoopGuard?> GetLoopGuardAsync(string key, CancellationToken cancellationToken) => context.Set<LoopGuard>().SingleOrDefaultAsync(g => g.AddressKey == key, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SupportAddress>> ListSupportAddressesAsync(CancellationToken cancellationToken)
+        => await context.Set<SupportAddress>().AsNoTracking().OrderBy(static a => a.CreatedAt).ThenBy(static a => a.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<SupportAddress?> GetSupportAddressAsync(Guid id, CancellationToken cancellationToken) => context.Set<SupportAddress>().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BlockedSender>> ListBlockedAsync(CancellationToken cancellationToken)
+        => await context.Set<BlockedSender>().AsNoTracking().OrderBy(static b => b.AddedAt).ThenBy(static b => b.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken) => context.Set<BlockedSender>().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(MessageParticipant participant) => context.Set<MessageParticipant>().Add(participant);
+
+    /// <inheritdoc />
+    public void Add(SupportAddress address) => context.Set<SupportAddress>().Add(address);
+
+    /// <inheritdoc />
+    public void Add(BlockedSender sender) => context.Set<BlockedSender>().Add(sender);
+
+    /// <inheritdoc />
+    public void Add(LoopGuard guard) => context.Set<LoopGuard>().Add(guard);
+
+    /// <inheritdoc />
+    public void Remove(SupportAddress address) => context.Set<SupportAddress>().Remove(address);
+
+    /// <inheritdoc />
+    public void Remove(BlockedSender sender) => context.Set<BlockedSender>().Remove(sender);
 }
