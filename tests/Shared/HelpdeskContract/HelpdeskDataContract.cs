@@ -325,4 +325,54 @@ public abstract class HelpdeskDataContract
         await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA));
         await AddAsync(TenantB);
     }
+
+    [Fact]
+    [Trait("requirement", "TM1")]
+    public async Task A_team_name_is_unique_per_tenant_and_a_member_joins_a_team_once()
+    {
+        await using var host = NewHost();
+        var team = Guid.NewGuid();
+        var user = Guid.NewGuid();
+        Task AddAsync(Guid tenant, Guid id, string key, bool member) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Team>().Add(new Team { Id = id, Name = key, NameKey = key, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            if (member)
+            {
+                context.Set<TeamMember>().Add(new TeamMember { Id = Guid.NewGuid(), TeamId = id, UserId = user, AddedAt = DateTimeOffset.UtcNow });
+                context.Set<TeamMember>().Add(new TeamMember { Id = Guid.NewGuid(), TeamId = id, UserId = user, AddedAt = DateTimeOffset.UtcNow });
+            }
+
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, team, "billing", false);
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, Guid.NewGuid(), "billing", false));
+        await AddAsync(TenantB, Guid.NewGuid(), "billing", false);
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, Guid.NewGuid(), "support", true));
+    }
+
+    [Fact]
+    [Trait("requirement", "TE1")]
+    public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
+    {
+        await using var host = NewHost();
+        var ticket = Guid.NewGuid();
+        Task AddAsync(Guid tenant) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<TimeEntry>().Add(new TimeEntry { Id = Guid.NewGuid(), TicketId = ticket, UserId = Guid.NewGuid(), Minutes = 25, WorkDate = new DateOnly(2026, 12, 31), Note = "n", Billable = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA);
+        await AddAsync(TenantB);
+        await AddAsync(TenantB);
+        var found = await InMailAsync(host, TenantA, async sp => await sp.GetRequiredService<EolentDbContext>().Set<TimeEntry>().Where(e => e.WorkDate == new DateOnly(2026, 12, 31)).ToListAsync());
+        var entry = Assert.Single(found);
+        Assert.Equal(25, entry.Minutes);
+        Assert.Equal(new DateOnly(2026, 12, 31), entry.WorkDate);
+    }
 }

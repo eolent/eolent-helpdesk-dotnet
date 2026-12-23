@@ -82,6 +82,12 @@ public sealed record UpdateOptionBody(IReadOnlyDictionary<string, string>? Names
 /// <summary>A support address.</summary>
 public sealed record SupportAddressResponse(Guid Id, string Address, DateTimeOffset CreatedAt, Guid? TeamId = null);
 
+/// <summary>A time entry (PRD TE1).</summary>
+public sealed record TimeEntryResponse(Guid Id, Guid TicketId, Guid UserId, int Minutes, string WorkDate, string? Note, bool Billable, string Version, DateTimeOffset CreatedAt);
+
+/// <summary>The time entries that match, newest day first, at most 500.</summary>
+public sealed record TimeEntryListResponse(IReadOnlyList<TimeEntryResponse> Items);
+
 /// <summary>A member of a team.</summary>
 public sealed record TeamMemberResponse(Guid UserId, bool Away, DateTimeOffset AddedAt);
 
@@ -240,6 +246,39 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Teams.Manage")
             .EolentOperation(Module, "helpdeskSupportAddressesDelete", Tenancy.TenantScoped, "SupportAddress", "Remove a support address; mail to it opens no more tickets, and answers to tickets that carry a token still arrive.")
             .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/time-entries", (Func<string, HttpContext, TicketService, TimeService, Task<IResult>>)ListTicketTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged on a ticket, newest day first, at most 500; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).")
+            .Produces<TimeEntryListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/time-entries", (Func<string, HttpContext, TicketService, TimeService, Task<IResult>>)LogTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsTimeCreate", Tenancy.TenantScoped, "TimeEntry", "Log time on a ticket for the caller: minutes (1 to 1440), the day (yyyy-MM-dd), an optional note of up to 500 characters and a billable flag. Only users log time (422); a closed ticket is refused with 409.")
+            .Idempotent()
+            .Accepts<LogTime>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<TimeEntryResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/time-entries", (Func<HttpContext, TimeService, Task<IResult>>)ListTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged in the tenant, newest day first, at most 500; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).")
+            .Produces<TimeEntryListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/time-entries/{entryId}", (Func<string, HttpContext, TimeService, Task<IResult>>)UpdateTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTimeUpdate", Tenancy.TenantScoped, "TimeEntry", "Change an entry; its author or a holder of Helpdesk.Time.Manage may (403 otherwise); an empty note clears the note; the ticket must be open (409).")
+            .Accepts<UpdateTime>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TimeEntryResponse>(StatusCodes.Status200OK);
+        endpoints.MapDelete("/api/v1/helpdesk/time-entries/{entryId}", (Func<string, HttpContext, TimeService, Task<IResult>>)DeleteTimeAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTimeDelete", Tenancy.TenantScoped, "TimeEntry", "Delete an entry; its author or a holder of Helpdesk.Time.Manage may (403 otherwise); the ticket must be open (409).")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status204NoContent);
         endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/links", (Func<string, HttpContext, TicketService, LinkService, Task<IResult>>)ListLinksAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsLinks", Tenancy.TenantScoped, "TicketLink", "The links that start at a ticket (direction out) and those of other tickets that point at it (direction in): related and duplicateOf links between tickets and links to records of other modules.")
@@ -379,6 +418,56 @@ public static class HelpdeskEndpoints
     }
 
     private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static TimeEntryResponse Show(TimeEntry e) => new(e.Id, e.TicketId, e.UserId, e.Minutes, e.WorkDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), e.Note, e.Billable, e.Version, e.CreatedAt);
+
+    private static TimeEntryListResponse Show(IReadOnlyList<TimeEntry> entries) => new([.. entries.Select(static e => Show(e))]);
+
+    private static TimeFilter ReadTimeFilter(HttpContext context, Guid? ticketId)
+    {
+        var query = context.Request.Query;
+        Guid? Id(string name) => query.TryGetValue(name, out var v) && v.Count > 0 ? (Guid.TryParse(v[0], out var g) ? g : throw new EolentValidationException([ValidationItem.InvalidParameter(name)])) : null;
+        DateOnly? Day(string name) => query.TryGetValue(name, out var v) && v.Count > 0 ? (DateOnly.TryParseExact(v[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new EolentValidationException([ValidationItem.InvalidParameter(name)])) : null;
+        return new TimeFilter(ticketId ?? Id("ticket"), Id("user"), Day("from"), Day("to"));
+    }
+
+    private static async Task<IResult> ListTicketTimeAsync(string ticketId, HttpContext context, TicketService tickets, TimeService service)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(Show(await service.ListAsync(ReadTimeFilter(context, ticket.Id), context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> ListTimeAsync(HttpContext context, TimeService service)
+        => Results.Json(Show(await service.ListAsync(ReadTimeFilter(context, null), context.RequestAborted).ConfigureAwait(false)));
+
+    private static async Task<IResult> LogTimeAsync(string ticketId, HttpContext context, TicketService tickets, TimeService service)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var body = await context.Request.ReadFromJsonAsync<LogTime>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var entry = await service.LogAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(entry);
+        return Results.Created($"/api/v1/helpdesk/time-entries/{entry.Id}", Show(entry));
+    }
+
+    private static async Task<IResult> UpdateTimeAsync(string entryId, HttpContext context, TimeService service)
+    {
+        var entry = await service.GetRequiredAsync(ParseId(entryId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(entry);
+        var body = await context.Request.ReadFromJsonAsync<UpdateTime>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        await service.UpdateAsync(entry, body, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(entry);
+        return Results.Ok(Show(entry));
+    }
+
+    private static async Task<IResult> DeleteTimeAsync(string entryId, HttpContext context, TimeService service)
+    {
+        var entry = await service.GetRequiredAsync(ParseId(entryId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(entry);
+        await service.DeleteAsync(entry, context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
 
     private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);
 

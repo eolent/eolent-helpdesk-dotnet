@@ -27,14 +27,16 @@ public interface IMergeStore
     /// <summary>The tracked messages of a ticket.</summary>
     Task<IReadOnlyList<TicketMessage>> GetMessagesAsync(Guid ticketId, CancellationToken cancellationToken);
 
+    /// <summary>The tracked time entries of a ticket.</summary>
+    Task<IReadOnlyList<TimeEntry>> GetTimeEntriesAsync(Guid ticketId, CancellationToken cancellationToken);
+
     /// <summary>The tracked links that start at the ticket or point at it.</summary>
     Task<IReadOnlyList<TicketLink>> GetLinksAsync(Guid ticketId, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Merges a ticket into another ticket of the same requester (PRD T6): its messages and links move to the surviving ticket, it becomes <c>closed</c> with a link <c>mergedInto</c> and
-/// <see cref="Ticket.MergedIntoId"/>, and a later message to it is added to the survivor (<see cref="InboundMailHandler"/>). A merge is audited and cannot be undone. The time entries of PRD T6
-/// move with the step that adds them.
+/// Merges a ticket into another ticket of the same requester (PRD T6): its messages, time entries and links move to the surviving ticket, it becomes <c>closed</c> with a link <c>mergedInto</c> and
+/// <see cref="Ticket.MergedIntoId"/>, and a later message to it is added to the survivor (<see cref="InboundMailHandler"/>). A merge is audited and cannot be undone.
 /// </summary>
 public sealed class MergeService(IMergeStore store, ILinkStore links, TicketService tickets, IUnitOfWork unit, IOutbox outbox, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
 {
@@ -65,6 +67,11 @@ public sealed class MergeService(IMergeStore store, ILinkStore links, TicketServ
         foreach (var message in await store.GetMessagesAsync(source.Id, cancellationToken).ConfigureAwait(false))
         {
             message.TicketId = target.Id;
+        }
+
+        foreach (var entry in await store.GetTimeEntriesAsync(source.Id, cancellationToken).ConfigureAwait(false))
+        {
+            entry.TicketId = target.Id;
         }
 
         await MoveLinksAsync(source, target, now, cancellationToken).ConfigureAwait(false);

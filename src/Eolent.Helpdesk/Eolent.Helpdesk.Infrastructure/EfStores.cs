@@ -273,6 +273,10 @@ public sealed class EfMergeStore(EolentDbContext context) : IMergeStore
         => await context.Set<TicketMessage>().Where(m => m.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<TimeEntry>> GetTimeEntriesAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TimeEntry>().Where(e => e.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TicketLink>> GetLinksAsync(Guid ticketId, CancellationToken cancellationToken)
         => await context.Set<TicketLink>().Where(l => l.TicketId == ticketId || l.TargetTicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
 }
@@ -309,4 +313,45 @@ public sealed class EfTeamStore(EolentDbContext context) : ITeamStore
 
     /// <inheritdoc />
     public void Remove(TeamMember member) => context.Set<TeamMember>().Remove(member);
+}
+
+/// <summary>The time store over the application's context.</summary>
+public sealed class EfTimeStore(EolentDbContext context) : ITimeStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TimeEntry>> ListAsync(TimeFilter filter, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var entries = context.Set<TimeEntry>().AsNoTracking();
+        if (filter.TicketId is { } ticket)
+        {
+            entries = entries.Where(e => e.TicketId == ticket);
+        }
+
+        if (filter.UserId is { } user)
+        {
+            entries = entries.Where(e => e.UserId == user);
+        }
+
+        if (filter.From is { } from)
+        {
+            entries = entries.Where(e => e.WorkDate >= from);
+        }
+
+        if (filter.To is { } to)
+        {
+            entries = entries.Where(e => e.WorkDate <= to);
+        }
+
+        return await entries.OrderByDescending(static e => e.WorkDate).ThenByDescending(static e => e.CreatedAt).ThenBy(static e => e.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<TimeEntry?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<TimeEntry>().SingleOrDefaultAsync(e => e.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(TimeEntry entry) => context.Set<TimeEntry>().Add(entry);
+
+    /// <inheritdoc />
+    public void Remove(TimeEntry entry) => context.Set<TimeEntry>().Remove(entry);
 }

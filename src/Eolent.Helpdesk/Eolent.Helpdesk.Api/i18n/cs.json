@@ -18,5 +18,9 @@
   "Helpdesk.Links.Limit.Title": "Příliš mnoho odkazů",
   "Helpdesk.Links.Limit.Detail": "Tiket může mít nejvýše dvacet odkazů.",
   "Helpdesk.Merge.RequesterDiffers.Title": "Různí žadatelé",
-  "Helpdesk.Merge.RequesterDiffers.Detail": "Sloučit lze jen tikety téhož žadatele."
+  "Helpdesk.Merge.RequesterDiffers.Detail": "Sloučit lze jen tikety téhož žadatele.",
+  "Helpdesk.Time.UserOnly.Title": "Čas zapisují uživatelé",
+  "Helpdesk.Time.UserOnly.Detail": "Čas zapisuje uživatel, ne agent.",
+  "Helpdesk.Time.NotOwn.Title": "Cizí záznam",
+  "Helpdesk.Time.NotOwn.Detail": "Záznam patří někomu jinému; jeho změna vyžaduje oprávnění spravovat záznamy času."
 }
