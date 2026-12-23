@@ -80,7 +80,22 @@ public sealed record OptionListResponse(IReadOnlyList<OptionResponse> Items);
 public sealed record UpdateOptionBody(IReadOnlyDictionary<string, string>? Names, int? Position, bool? Active);
 
 /// <summary>A support address.</summary>
-public sealed record SupportAddressResponse(Guid Id, string Address, DateTimeOffset CreatedAt);
+public sealed record SupportAddressResponse(Guid Id, string Address, DateTimeOffset CreatedAt, Guid? TeamId = null);
+
+/// <summary>A member of a team.</summary>
+public sealed record TeamMemberResponse(Guid UserId, bool Away, DateTimeOffset AddedAt);
+
+/// <summary>A team with its members (PRD TM1).</summary>
+public sealed record TeamResponse(Guid Id, string Name, string? DefaultPriority, bool Active, string Version, DateTimeOffset CreatedAt, IReadOnlyList<TeamMemberResponse> Members);
+
+/// <summary>The teams of the tenant.</summary>
+public sealed record TeamListResponse(IReadOnlyList<TeamResponse> Items);
+
+/// <summary>Body of <c>helpdeskTeamsAddMember</c>.</summary>
+public sealed record AddTeamMemberBody(Guid? UserId);
+
+/// <summary>Body of <c>helpdeskTeamsSetAway</c>.</summary>
+public sealed record SetAwayBody(bool Away);
 
 /// <summary>The support addresses of the tenant.</summary>
 public sealed record SupportAddressListResponse(IReadOnlyList<SupportAddressResponse> Items);
@@ -109,7 +124,7 @@ public static class HelpdeskEndpoints
 
     private static readonly ListQuerySpec TicketSpec = new()
     {
-        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester"), new ListFilterSpec("overdue")],
+        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester"), new ListFilterSpec("overdue"), new ListFilterSpec("team")],
         Sortable = ["createdAt"],
         DefaultSort = new ListSort("createdAt", Descending: true),
     };
@@ -120,7 +135,7 @@ public static class HelpdeskEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.MapGet("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, ListCursorCodec, TimeProvider, Task<IResult>>)ListTicketsAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).")
+            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).")
             .EolentList(TicketSpec)
             .Produces<TicketListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, Task<IResult>>)CreateTicketAsync)
@@ -242,6 +257,47 @@ public static class HelpdeskEndpoints
             .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/teams", (Func<HttpContext, TeamService, Task<IResult>>)ListTeamsAsync)
+            .RequirePermission("Helpdesk.Teams")
+            .EolentOperation(Module, "helpdeskTeamsList", Tenancy.TenantScoped, "Team", "The teams of the tenant with their members, by name.")
+            .Produces<TeamListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/teams", (Func<HttpContext, TeamService, Task<IResult>>)CreateTeamAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskTeamsCreate", Tenancy.TenantScoped, "Team", "Create a team: a name (unique, without regard to case; a taken name is refused with 409) and an optional default priority for the tickets opened for it.")
+            .Idempotent()
+            .Accepts<CreateTeam>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TeamResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/teams/{teamId}", (Func<string, HttpContext, TeamService, Task<IResult>>)GetTeamAsync)
+            .RequirePermission("Helpdesk.Teams")
+            .EolentOperation(Module, "helpdeskTeamsGet", Tenancy.TenantScoped, "Team", "One team with its members.")
+            .EmitsETag()
+            .Produces<TeamResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/teams/{teamId}", (Func<string, HttpContext, TeamService, Task<IResult>>)UpdateTeamAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskTeamsUpdate", Tenancy.TenantScoped, "Team", "Change the name, the default priority or the active flag of a team. A team in use is deactivated, never deleted; an inactive team stays on its tickets but cannot be given to more.")
+            .Accepts<UpdateTeam>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TeamResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/teams/{teamId}/members", (Func<string, HttpContext, TeamService, Task<IResult>>)AddTeamMemberAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskTeamsAddMember", Tenancy.TenantScoped, "TeamMember", "Add an active user to a team. A user may be in several teams; one already in the team is refused with 409.")
+            .Idempotent()
+            .Accepts<AddTeamMemberBody>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<TeamMemberResponse>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/helpdesk/teams/{teamId}/members/{userId}", (Func<string, string, HttpContext, TeamService, Task<IResult>>)RemoveTeamMemberAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskTeamsRemoveMember", Tenancy.TenantScoped, "TeamMember", "Remove a user from a team. Tickets that name the user as assignee keep them.")
+            .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/helpdesk/teams/{teamId}/members/{userId}/actions/set-away", (Func<string, string, HttpContext, TeamService, Task<IResult>>)SetAwayAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskTeamsSetAway", Tenancy.TenantScoped, "TeamMember", "Mark a member as away or back; assignment skips members who are away.")
+            .Accepts<SetAwayBody>("application/json")
+            .Produces<TeamMemberResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)ListBlockedAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskBlockedSendersList", Tenancy.TenantScoped, "BlockedSender", "The senders from whom no ticket is opened.")
@@ -277,7 +333,7 @@ public static class HelpdeskEndpoints
         });
     }
 
-    private static SupportAddressResponse Show(SupportAddress a) => new(a.Id, a.Address, a.CreatedAt);
+    private static SupportAddressResponse Show(SupportAddress a) => new(a.Id, a.Address, a.CreatedAt, a.TeamId);
 
     private static BlockedSenderResponse Show(BlockedSender b) => new(b.Id, b.AddressKey, b.AddedAt, b.AddedBy, b.DroppedCount);
 
@@ -320,6 +376,64 @@ public static class HelpdeskEndpoints
         var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
         await links.RemoveAsync(ticket, ParseId(linkId), context.RequestAborted).ConfigureAwait(false);
         return Results.NoContent();
+    }
+
+    private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);
+
+    private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
+
+    private static async Task<IResult> ListTeamsAsync(HttpContext context, TeamService service)
+        => Results.Json(new TeamListResponse([.. (await service.ListAsync(context.RequestAborted).ConfigureAwait(false)).Select(Show)]));
+
+    private static async Task<IResult> CreateTeamAsync(HttpContext context, TeamService service)
+    {
+        var request = await context.Request.ReadFromJsonAsync<CreateTeam>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var team = await service.CreateAsync(request, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(team);
+        return Results.Created($"/api/v1/helpdesk/teams/{team.Id}", Show(new TeamView(team, [])));
+    }
+
+    private static async Task<IResult> GetTeamAsync(string teamId, HttpContext context, TeamService service)
+    {
+        var view = await service.GetViewAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(view.Team);
+        return Results.Ok(Show(view));
+    }
+
+    private static async Task<IResult> UpdateTeamAsync(string teamId, HttpContext context, TeamService service)
+    {
+        var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(team);
+        var body = await context.Request.ReadFromJsonAsync<UpdateTeam>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        await service.UpdateAsync(team, body, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(team);
+        return Results.Ok(Show(await service.GetViewAsync(team.Id, context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> AddTeamMemberAsync(string teamId, HttpContext context, TeamService service)
+    {
+        var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        var body = await context.Request.ReadFromJsonAsync<AddTeamMemberBody>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var member = await service.AddMemberAsync(team, body.UserId, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/teams/{team.Id}", Show(member));
+    }
+
+    private static async Task<IResult> RemoveTeamMemberAsync(string teamId, string userId, HttpContext context, TeamService service)
+    {
+        var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        await service.RemoveMemberAsync(team, ParseId(userId), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SetAwayAsync(string teamId, string userId, HttpContext context, TeamService service)
+    {
+        var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        var body = await context.Request.ReadFromJsonAsync<SetAwayBody>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        return Results.Ok(Show(await service.SetAwayAsync(team, ParseId(userId), body.Away, context.RequestAborted).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> ListBlockedAsync(HttpContext context, ChannelService service)
@@ -461,7 +575,7 @@ public static class HelpdeskEndpoints
         DateTimeOffset? OverdueNow() => overdue == "true" ? time.GetUtcNow() : null;
         var assignee = One("assignee");
         var assigneeId = assignee is null or "none" ? null : ReadGuid("filter[assignee]", assignee);
-        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow());
+        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow(), ReadGuid("filter[team]", One("team")));
         TicketPosition? after = null;
         if (request.Cursor is not null)
         {

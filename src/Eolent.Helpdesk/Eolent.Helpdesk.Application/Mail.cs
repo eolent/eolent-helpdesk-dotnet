@@ -72,6 +72,9 @@ public interface IMailStore
     /// <summary>Which of these comparison keys are support addresses of the tenant.</summary>
     Task<IReadOnlySet<string>> FindSupportKeysAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
 
+    /// <summary>The team of the oldest of these support addresses that has one, or null (PRD CH1).</summary>
+    Task<Guid?> GetSupportTeamAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
+
     /// <summary>The tracked blocked sender with this key, or null.</summary>
     Task<BlockedSender?> GetBlockedAsync(string key, CancellationToken cancellationToken);
 
@@ -235,6 +238,7 @@ public static class MailActions
 /// </summary>
 public sealed class InboundMailHandler(
     IMailStore mail,
+    ITeamStore teamStore,
     IMessageStore messages,
     TicketService tickets,
     ServiceLevels serviceLevels,
@@ -333,7 +337,10 @@ public sealed class InboundMailHandler(
                 return;
             }
 
-            ticket = await tickets.AddTicketAsync(requester.Kind, requester.Id, Subject(message.Subject), TicketChannels.Email, null, cancellationToken).ConfigureAwait(false);
+            // The team of the support address the mail came to owns the ticket and gives it its priority (PRD CH1, TM1).
+            var teamId = await mail.GetSupportTeamAsync([.. recipientKeys.Where(supportKeys.Contains)], cancellationToken).ConfigureAwait(false);
+            var team = teamId is { } teamKey ? await teamStore.GetAsync(teamKey, cancellationToken).ConfigureAwait(false) : null;
+            ticket = await tickets.AddTicketAsync(requester.Kind, requester.Id, Subject(message.Subject), TicketChannels.Email, null, cancellationToken, team?.DefaultPriority, null, null, null, team is { Active: true } ? team.Id : (Guid?)null).ConfigureAwait(false);
         }
         else if (known && TicketStatuses.IsClosed(ticket.Status))
         {
@@ -508,14 +515,15 @@ public sealed class InboundMailHandler(
 
 /// <summary>What a client sends to add a support address.</summary>
 /// <param name="Address">A plain <c>local@domain</c> address.</param>
-public sealed record AddSupportAddress(string? Address);
+/// <param name="TeamId"></param>
+public sealed record AddSupportAddress(string? Address, Guid? TeamId = null);
 
 /// <summary>What a client sends to block a sender.</summary>
 /// <param name="Address">A plain <c>local@domain</c> address.</param>
 public sealed record AddBlockedSender(string? Address);
 
 /// <summary>The channel settings use cases: the support addresses (PRD CH1) and the blocked senders (PRD T8, CH5).</summary>
-public sealed class ChannelService(IMailStore store, ICallerAccessor callers, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
+public sealed class ChannelService(IMailStore store, TeamService teams, ICallerAccessor callers, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
 {
     private const string Module = "helpdesk";
 
@@ -533,7 +541,12 @@ public sealed class ChannelService(IMailStore store, ICallerAccessor callers, IU
             throw EolentException.Of(HelpdeskErrors.Conflict, 409);
         }
 
-        var row = new SupportAddress { Id = ids.NewId(), Address = address, AddressKey = key, CreatedAt = time.GetUtcNow() };
+        if (request.TeamId is { } teamId)
+        {
+            await teams.RequireActiveAsync(teamId, "teamId", cancellationToken).ConfigureAwait(false);
+        }
+
+        var row = new SupportAddress { Id = ids.NewId(), Address = address, AddressKey = key, TeamId = request.TeamId, CreatedAt = time.GetUtcNow() };
         store.Add(row);
         audit.RecordAction(Module, nameof(SupportAddress), row.Id.ToString(), "create");
         await Commit(cancellationToken).ConfigureAwait(false);

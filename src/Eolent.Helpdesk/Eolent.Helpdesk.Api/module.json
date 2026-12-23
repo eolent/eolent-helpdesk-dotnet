@@ -146,6 +146,18 @@
       "description": "A link from a ticket to another ticket or to a record of another module.",
       "tenancy": "tenantScoped",
       "auditing": true
+    },
+    {
+      "name": "Team",
+      "description": "A group of support users who work tickets together.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "TeamMember",
+      "description": "A user who is a member of a team.",
+      "tenancy": "tenantScoped",
+      "auditing": true
     }
   ],
   "events": [
@@ -337,10 +349,73 @@
       "entity": "SupportAddress"
     },
     {
+      "operationId": "helpdeskTeamsList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/teams",
+      "description": "The teams of the tenant with their members, by name.",
+      "permission": "Helpdesk.Teams",
+      "tenancy": "tenantScoped",
+      "entity": "Team"
+    },
+    {
+      "operationId": "helpdeskTeamsCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/teams",
+      "description": "Create a team: a name (unique, without regard to case; a taken name is refused with 409) and an optional default priority for the tickets opened for it.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Team"
+    },
+    {
+      "operationId": "helpdeskTeamsGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/teams/{teamId}",
+      "description": "One team with its members.",
+      "permission": "Helpdesk.Teams",
+      "tenancy": "tenantScoped",
+      "entity": "Team"
+    },
+    {
+      "operationId": "helpdeskTeamsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/teams/{teamId}",
+      "description": "Change the name, the default priority or the active flag of a team. A team in use is deactivated, never deleted; an inactive team stays on its tickets but cannot be given to more.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Team"
+    },
+    {
+      "operationId": "helpdeskTeamsAddMember",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/teams/{teamId}/members",
+      "description": "Add an active user to a team. A user may be in several teams; one already in the team is refused with 409.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "TeamMember"
+    },
+    {
+      "operationId": "helpdeskTeamsRemoveMember",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/teams/{teamId}/members/{userId}",
+      "description": "Remove a user from a team. Tickets that name the user as assignee keep them.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "TeamMember"
+    },
+    {
+      "operationId": "helpdeskTeamsSetAway",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/teams/{teamId}/members/{userId}/actions/set-away",
+      "description": "Mark a member as away or back; assignment skips members who are away.",
+      "permission": "Helpdesk.Teams.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "TeamMember"
+    },
+    {
       "operationId": "helpdeskTicketsList",
       "method": "GET",
       "path": "/api/v1/helpdesk/tickets",
-      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).",
+      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
