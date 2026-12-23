@@ -99,7 +99,7 @@ public sealed class BusinessHoursTests
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "B", timeZone = "Mars/Olympus" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "C", openingHours = new { mon = Backwards } })).StatusCode);
 
-        var created = await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Round the clock", calendar = "workingDays", timeZone = "Europe/Prague", openingHours = allWeek });
+        var created = await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Round the clock", timeZone = "Europe/Prague", openingHours = allWeek });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var team = await HelpdeskHost.ReadAsync(created);
         Assert.Equal("Europe/Prague", team.GetProperty("timeZone").GetString());
@@ -113,12 +113,12 @@ public sealed class BusinessHoursTests
         Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{id}/messages", new { body = "On it.", status = "solved" })).StatusCode);
         var after = await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id));
 
-        // Round the clock on working days only: the business time is the calendar time unless a weekend lies between, and never more.
+        // Open round the clock every day: the business time is the calendar time, up to the second lost by cutting each part.
         var calendar = after.GetProperty("firstResponseSeconds").GetInt64();
         var business = after.GetProperty("firstResponseBusinessSeconds").GetInt64();
-        Assert.InRange(business, 0, calendar);
+        Assert.InRange(business, calendar - 1, calendar);
         Assert.True(calendar >= 1);
-        Assert.NotEqual(JsonValueKind.Null, after.GetProperty("resolutionBusinessSeconds").ValueKind);
+        Assert.InRange(after.GetProperty("resolutionBusinessSeconds").GetInt64(), after.GetProperty("resolutionSeconds").GetInt64() - 1, after.GetProperty("resolutionSeconds").GetInt64());
 
         // A team without hours measures nothing in business time.
         var plain = await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Plain" }));

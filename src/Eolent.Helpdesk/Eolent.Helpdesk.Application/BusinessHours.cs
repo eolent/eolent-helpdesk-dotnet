@@ -127,7 +127,7 @@ public sealed class BusinessSchedule
         _week = week;
     }
 
-    /// <summary>The seconds between two moments in which the team is open; zero when <paramref name="to"/> is not after <paramref name="from"/>.</summary>
+    /// <summary>The seconds between two moments in which the team is open; zero when <paramref name="to"/> is not after <paramref name="from"/>. At most ten years (3660 days) from <paramref name="from"/> are scanned: a longer span is counted only that far.</summary>
     public long SecondsBetween(DateTimeOffset from, DateTimeOffset to)
     {
         long total = 0;
@@ -154,7 +154,7 @@ public sealed class BusinessSchedule
         return total;
     }
 
-    /// <summary>The moment that lies <paramref name="seconds"/> of open time after <paramref name="from"/>; null when the team is never open within ten years.</summary>
+    /// <summary>The moment that lies <paramref name="seconds"/> of open time after <paramref name="from"/>; null when the team is not open for that long within ten years (3660 days).</summary>
     public DateTimeOffset? AddSeconds(DateTimeOffset from, long seconds)
     {
         var left = Math.Max(0, seconds);
@@ -216,7 +216,7 @@ public sealed class BusinessHours(ITeamStore teams, IEnumerable<CalendarRegistra
     /// <summary>Whether a calendar name is a built-in calendar of the kernel or one the application registered.</summary>
     public bool KnowsCalendar(string name) => WorkingDayCalendars.IsBuiltIn(name) || _own.ContainsKey(name);
 
-    /// <summary>The schedule of the team, or null for no team or no opening hours.</summary>
+    /// <summary>The schedule of the team, or null for no team or no opening hours. A calendar name that no longer resolves counts every day, as a team without a calendar does.</summary>
     public async Task<BusinessSchedule?> ForTeamAsync(Guid? teamId, CancellationToken cancellationToken)
     {
         if (teamId is not { } id || await teams.GetAsync(id, cancellationToken).ConfigureAwait(false) is not { OpeningHours: { Length: > 0 } hours } team)

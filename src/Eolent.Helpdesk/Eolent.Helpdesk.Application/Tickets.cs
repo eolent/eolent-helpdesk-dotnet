@@ -501,8 +501,9 @@ public sealed class TicketService(
     }
 
     /// <summary>
-    /// Records the time of the team's opening hours for what ApplyStatus and NoteFirstResponse measured in calendar time (PRD DU4): the first response, and the resolution (cleared when the ticket is reopened). A ticket
-    /// without a team that has opening hours gets no business seconds. Call it after either of them.
+    /// Records the time of the team's opening hours for what ApplyStatus and NoteFirstResponse measured in calendar time (PRD DU4): the first response, and the resolution (cleared when the ticket is reopened). A value is
+    /// measured once, with the hours the ticket's team has at that moment: a later change of the team or of its hours does not recompute it, and a ticket whose team has no hours at that moment gets none.
+    /// Call it after either of them.
     /// </summary>
     public async Task MeasureBusinessAsync(Ticket ticket, CancellationToken cancellationToken)
     {
