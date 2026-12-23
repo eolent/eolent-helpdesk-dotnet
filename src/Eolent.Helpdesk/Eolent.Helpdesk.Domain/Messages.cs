@@ -79,6 +79,9 @@ public sealed class TicketMessage : ITenantScoped
     /// <summary>True for a message a machine wrote (an auto-reply, PRD R2).</summary>
     public bool Automatic { get; set; }
 
+    /// <summary>True for a mail that carried the ticket's token or headers but came from an address the ticket did not know (PRD CH2): it is kept, but it vouches for nobody and changed nothing.</summary>
+    public bool FromStranger { get; set; }
+
     /// <summary>The <c>Message-ID</c> header of an e-mail, or null for a message that did not come or go by mail; unique within the tenant, so one mail is stored once (PRD X2).</summary>
     public string? MessageId { get; set; }
 

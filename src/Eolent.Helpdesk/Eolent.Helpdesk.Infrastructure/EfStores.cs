@@ -185,10 +185,16 @@ public sealed class EfMailStore(EolentDbContext context) : IMailStore
     public Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken) => context.Set<BlockedSender>().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<string?> GetOpenerKeyAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<MessageParticipant>().AsNoTracking().Where(static p => p.Role == ParticipantRoles.From)
+            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId && m.Direction == MessageDirections.In && !m.FromStranger), static p => p.MessageId, static m => m.Id, static (p, m) => new { p.AddressKey, m.SentAt, m.Id })
+            .OrderBy(static x => x.SentAt).ThenBy(static x => x.Id).Select(static x => x.AddressKey).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken)
         => context.Set<MessageParticipant>().AsNoTracking().Where(p => p.AddressKey == key)
-            // Only the participants of accepted messages count: a message stored without an author came from someone the ticket did not know and vouches for nobody.
-            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId && m.AuthorId != null), static p => p.MessageId, static m => m.Id, static (p, _) => p.Id)
+            // Only the participants of accepted messages count: a message marked FromStranger came from someone the ticket did not know and vouches for nobody.
+            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId && !m.FromStranger), static p => p.MessageId, static m => m.Id, static (p, _) => p.Id)
             .AnyAsync(cancellationToken);
 
     /// <inheritdoc />

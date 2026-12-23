@@ -132,6 +132,13 @@ public sealed class MailTests
         await host.ReceiveAsync(Mail("<s3@x>", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), cc: ["colleague@example.test"]));
         await host.ReceiveAsync(Mail("<s4@x>", from: "colleague@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), text: "Me too."));
         Assert.Equal("open", (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("status").GetString());
+
+        // The colleague's reply counts, but its author is not the requester.
+        var messages = await MessagesAsync(host, id);
+        Assert.Equal("Me too.", messages[^1].GetProperty("body").GetString());
+        Assert.Equal(JsonValueKind.Null, messages[^1].GetProperty("authorId").ValueKind);
+        Assert.Equal(HelpdeskHost.LeadOf(Stranger), (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("requesterId").GetGuid());
+        Assert.Equal(HelpdeskHost.LeadOf(Stranger), messages[0].GetProperty("authorId").GetGuid());
     }
 
     [Fact]

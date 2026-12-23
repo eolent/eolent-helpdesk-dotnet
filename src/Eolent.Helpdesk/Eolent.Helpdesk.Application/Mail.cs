@@ -90,7 +90,10 @@ public interface IMailStore
     /// <summary>One tracked blocked sender, or null.</summary>
     Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>Whether this comparison key is the address of a participant of a message of the ticket that was accepted (one with an author).</summary>
+    /// <summary>The comparison key of the sender of the first accepted inbound message of the ticket (the one who opened it by mail), or null.</summary>
+    Task<string?> GetOpenerKeyAsync(Guid ticketId, CancellationToken cancellationToken);
+
+    /// <summary>Whether this comparison key is the address of a participant of an accepted message of the ticket (one that is not <see cref="TicketMessage.FromStranger"/>).</summary>
     Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken);
 
     /// <summary>Starts tracking a participant.</summary>
@@ -312,7 +315,21 @@ public sealed class InboundMailHandler(
             tickets.ApplyStatus(ticket, TicketStatuses.Open);
         }
 
-        await StoreAsync(ticket, message, messageId, known, now, cancellationToken).ConfigureAwait(false);
+        var isRequester = known && await IsRequesterAsync(ticket, fromKey, cancellationToken).ConfigureAwait(false);
+        await StoreAsync(ticket, message, messageId, known, isRequester, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether the address is the requester's own: the address the directory gives, or the one the ticket was opened from.</summary>
+    private async Task<bool> IsRequesterAsync(Ticket ticket, string key, CancellationToken cancellationToken)
+    {
+        var address = await directory.AddressOfAsync(ticket.RequesterKind, ticket.RequesterId, cancellationToken).ConfigureAwait(false);
+        if (address is not null)
+        {
+            return TicketMail.Key(address) == key;
+        }
+
+        // A ticket just opened has no stored message yet and its first sender is the requester; otherwise the opener's address is the requester's.
+        return await mail.GetOpenerKeyAsync(ticket.Id, cancellationToken).ConfigureAwait(false) is not { } opener || opener == key;
     }
 
     private async Task<bool> IsKnownSenderAsync(Ticket ticket, string key, CancellationToken cancellationToken)
@@ -326,7 +343,7 @@ public sealed class InboundMailHandler(
         return address is not null && TicketMail.Key(address) == key;
     }
 
-    private async Task StoreAsync(Ticket ticket, InboundMailMessage message, string messageId, bool known, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task StoreAsync(Ticket ticket, InboundMailMessage message, string messageId, bool known, bool isRequester, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var text = message.Text is { Length: > 0 } plain ? plain : message.Html is { Length: > 0 } html ? TicketMail.TextOfHtml(html) : string.Empty;
         text = text.Trim();
@@ -342,8 +359,9 @@ public sealed class InboundMailHandler(
             Direction = MessageDirections.In,
             Visibility = MessageVisibilities.Public,
             AuthorKind = AuthorKinds.Requester,
-            // A message from someone the ticket does not know is stored, but not as the requester's word.
-            AuthorId = known ? ticket.RequesterId : null,
+            // Only the requester's own address is the requester's word: a copied colleague is known but not the requester, and a stranger is kept apart.
+            AuthorId = isRequester ? ticket.RequesterId : null,
+            FromStranger = !known,
             SentAt = now,
             MessageId = messageId,
             InReplyTo = message.InReplyTo is null ? null : Cut(message.InReplyTo),
