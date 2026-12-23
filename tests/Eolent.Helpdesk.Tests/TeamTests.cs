@@ -74,6 +74,9 @@ public sealed class TeamTests
         var list = (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/teams"))).GetProperty("items");
         Assert.Equal(1, list.GetArrayLength());
 
+        var cleared = await SendAsync(ann, HttpMethod.Patch, "/api/v1/helpdesk/teams/" + id, """{"defaultPriority":null}""");
+        Assert.Equal(JsonValueKind.Null, (await HelpdeskHost.ReadAsync(cleared)).GetProperty("defaultPriority").ValueKind);
+
         Assert.Equal(HttpStatusCode.NoContent, (await ann.DeleteAsync($"/api/v1/helpdesk/teams/{id}/members/{HelpdeskHost.Bob}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await ann.DeleteAsync($"/api/v1/helpdesk/teams/{id}/members/{HelpdeskHost.Bob}")).StatusCode);
 
@@ -152,5 +155,12 @@ public sealed class TeamTests
         var general = items.Single(t => t.GetProperty("subject").GetString() == "General");
         Assert.Equal(JsonValueKind.Null, general.GetProperty("teamId").ValueKind);
         Assert.Equal("normal", general.GetProperty("priority").GetString());
+
+        // A team that was deactivated owns no new tickets and gives them no priority.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Patch, "/api/v1/helpdesk/teams/" + team, new { active = false })).StatusCode);
+        await host.ReceiveAsync(new InboundMailMessage("<t3@x>", new InboundMailAddress("third@example.test"), [new InboundMailAddress("billing@helpdesk.example.test")], "Late", DateTimeOffset.UtcNow, [], null, null, null, "Hello.", null));
+        var late = (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets?filter[status]=new"))).GetProperty("items").EnumerateArray().Single(t => t.GetProperty("subject").GetString() == "Late");
+        Assert.Equal(JsonValueKind.Null, late.GetProperty("teamId").ValueKind);
+        Assert.Equal("normal", late.GetProperty("priority").GetString());
     }
 }

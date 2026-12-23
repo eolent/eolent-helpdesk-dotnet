@@ -339,8 +339,9 @@ public sealed class InboundMailHandler(
 
             // The team of the support address the mail came to owns the ticket and gives it its priority (PRD CH1, TM1).
             var teamId = await mail.GetSupportTeamAsync([.. recipientKeys.Where(supportKeys.Contains)], cancellationToken).ConfigureAwait(false);
-            var team = teamId is { } teamKey ? await teamStore.GetAsync(teamKey, cancellationToken).ConfigureAwait(false) : null;
-            ticket = await tickets.AddTicketAsync(requester.Kind, requester.Id, Subject(message.Subject), TicketChannels.Email, null, cancellationToken, team?.DefaultPriority, null, null, null, team is { Active: true } ? team.Id : (Guid?)null).ConfigureAwait(false);
+            var found = teamId is { } teamKey ? await teamStore.GetAsync(teamKey, cancellationToken).ConfigureAwait(false) : null;
+            var team = found is { Active: true } ? found : null;
+            ticket = await tickets.AddTicketAsync(requester.Kind, requester.Id, Subject(message.Subject), TicketChannels.Email, null, cancellationToken, team?.DefaultPriority, null, null, null, team?.Id).ConfigureAwait(false);
         }
         else if (known && TicketStatuses.IsClosed(ticket.Status))
         {

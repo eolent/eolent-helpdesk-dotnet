@@ -378,6 +378,8 @@ public static class HelpdeskEndpoints
         return Results.NoContent();
     }
 
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
     private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);
 
     private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
@@ -405,9 +407,15 @@ public static class HelpdeskEndpoints
     {
         var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
         context.Request.CheckIfMatch(team);
-        var body = await context.Request.ReadFromJsonAsync<UpdateTeam>(context.RequestAborted).ConfigureAwait(false)
-            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
-        await service.UpdateAsync(team, body, context.RequestAborted).ConfigureAwait(false);
+        var raw = await context.Request.ReadFromJsonAsync<System.Text.Json.JsonElement>(context.RequestAborted).ConfigureAwait(false);
+        if (raw.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        }
+
+        var body = raw.Deserialize<UpdateTeam>(WebJson) ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var clear = raw.TryGetProperty("defaultPriority", out var dp) && dp.ValueKind == System.Text.Json.JsonValueKind.Null;
+        await service.UpdateAsync(team, body with { ClearDefaultPriority = clear }, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(team);
         return Results.Ok(Show(await service.GetViewAsync(team.Id, context.RequestAborted).ConfigureAwait(false)));
     }
