@@ -38,6 +38,7 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<ILinkStore, EfLinkStore>();
         services.TryAddScoped<LinkService>();
         services.TryAddScoped<ITeamStore, EfTeamStore>();
+        services.TryAddScoped<BusinessHours>();
         services.TryAddScoped<TeamService>();
         services.TryAddScoped<ITimeStore, EfTimeStore>();
         services.TryAddScoped<TimeService>();

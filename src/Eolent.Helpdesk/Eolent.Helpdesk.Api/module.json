@@ -381,7 +381,7 @@
       "operationId": "helpdeskTeamsCreate",
       "method": "POST",
       "path": "/api/v1/helpdesk/teams",
-      "description": "Create a team: a name (unique, without regard to case; a taken name is refused with 409) and an optional default priority for the tickets opened for it.",
+      "description": "Create a team: a name (unique, without regard to case; a taken name is refused with 409), an optional default priority for the tickets opened for it, and its business hours: a calendar (a kernel working-day calendar such as workingDays:CZ), an IANA timeZone and openingHours per weekday (mon to sun, a list of HH:mm-HH:mm).",
       "permission": "Helpdesk.Teams.Manage",
       "tenancy": "tenantScoped",
       "entity": "Team"

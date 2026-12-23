@@ -149,6 +149,7 @@ public sealed class TicketService(
     ITicketStore store,
     OptionService options,
     ITeamStore teams,
+    BusinessHours businessHours,
     ServiceLevels serviceLevels,
     IPrincipalDirectory directory,
     ICallerAccessor callers,
@@ -439,6 +440,7 @@ public sealed class TicketService(
         }
 
         ApplyStatus(ticket, status);
+        await MeasureBusinessAsync(ticket, cancellationToken).ConfigureAwait(false);
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Status, cancellationToken).ConfigureAwait(false);
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -496,6 +498,35 @@ public sealed class TicketService(
         var now = time.GetUtcNow();
         ticket.FirstRespondedAt = now;
         ticket.FirstResponseSeconds = Seconds(ticket.CreatedAt, now);
+    }
+
+    /// <summary>
+    /// Records the time of the team's opening hours for what ApplyStatus and NoteFirstResponse measured in calendar time (PRD DU4): the first response, and the resolution (cleared when the ticket is reopened). A ticket
+    /// without a team that has opening hours gets no business seconds. Call it after either of them.
+    /// </summary>
+    public async Task MeasureBusinessAsync(Ticket ticket, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (ticket.ResolutionSeconds is null)
+        {
+            ticket.ResolutionBusinessSeconds = null;
+        }
+
+        var schedule = await businessHours.ForTeamAsync(ticket.TeamId, cancellationToken).ConfigureAwait(false);
+        if (schedule is null)
+        {
+            return;
+        }
+
+        if (ticket.FirstRespondedAt is { } responded && ticket.FirstResponseBusinessSeconds is null)
+        {
+            ticket.FirstResponseBusinessSeconds = schedule.SecondsBetween(ticket.CreatedAt, responded);
+        }
+
+        if (ticket.ResolutionSeconds is not null && ticket.SolvedAt is { } solved)
+        {
+            ticket.ResolutionBusinessSeconds = schedule.SecondsBetween(ticket.CreatedAt, solved);
+        }
     }
 
     private async Task<Team> RequireTeamAsync(Guid id, string path, CancellationToken cancellationToken)

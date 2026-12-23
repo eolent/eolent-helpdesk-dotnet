@@ -21,6 +21,15 @@ public sealed class Team : ITenantScoped, IVersioned
     [AuditIgnore]
     public string NameKey { get; set; } = string.Empty;
 
+    /// <summary>The name of a working-day calendar (a built-in one of the kernel such as <c>workingDays:CZ</c>, or one of the application), or null: every day counts (PRD DU2).</summary>
+    public string? Calendar { get; set; }
+
+    /// <summary>The IANA time zone of the opening hours, or null for UTC.</summary>
+    public string? TimeZone { get; set; }
+
+    /// <summary>The opening hours as JSON per weekday, or null: no business hours (PRD DU2).</summary>
+    public string? OpeningHours { get; set; }
+
     /// <summary>The priority a ticket opened for the team starts with, or null for the module's default.</summary>
     public string? DefaultPriority { get; set; }
 

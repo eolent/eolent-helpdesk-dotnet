@@ -15,13 +15,19 @@ namespace Eolent.Helpdesk.Application;
 /// <summary>What a client sends to create a team (PRD TM1).</summary>
 /// <param name="Name">The name, 1 to 100 characters, unique within the tenant.</param>
 /// <param name="DefaultPriority">The priority a ticket opened for the team starts with; optional.</param>
-public sealed record CreateTeam(string? Name, string? DefaultPriority = null);
+/// <param name="Calendar">A working-day calendar: a built-in one of the kernel (<c>workingDays</c>, <c>workingDays:CZ</c>, <c>workingDays:US</c>) or one the application registered; optional (DU2).</param>
+/// <param name="TimeZone">An IANA time zone for the opening hours; optional, UTC without it.</param>
+/// <param name="OpeningHours">Per weekday (<c>mon</c> to <c>sun</c>) a list of <c>HH:mm-HH:mm</c> intervals; optional.</param>
+public sealed record CreateTeam(string? Name, string? DefaultPriority = null, string? Calendar = null, string? TimeZone = null, IReadOnlyDictionary<string, string[]>? OpeningHours = null);
 
 /// <summary>What a client sends to change a team: every property is optional; an absent one is left alone.</summary>
 /// <param name="Name">The new name.</param>
 /// <param name="DefaultPriority">The new default priority.</param>
 /// <param name="Active">Whether the team can be given tickets.</param>
-public sealed record UpdateTeam(string? Name, string? DefaultPriority, bool? Active);
+/// <param name="Calendar">The new calendar; an empty text clears it.</param>
+/// <param name="TimeZone">The new time zone; an empty text clears it.</param>
+/// <param name="OpeningHours">The new opening hours; an empty object clears them.</param>
+public sealed record UpdateTeam(string? Name, string? DefaultPriority, bool? Active, string? Calendar = null, string? TimeZone = null, IReadOnlyDictionary<string, string[]>? OpeningHours = null);
 
 /// <summary>A team with its members.</summary>
 /// <param name="Team">The team.</param>
@@ -57,7 +63,7 @@ public interface ITeamStore
 }
 
 /// <summary>The team use cases (PRD TM1): a name, members who are active users, a default priority; a team in use is deactivated, never deleted.</summary>
-public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
+public sealed class TeamService(ITeamStore store, BusinessHours businessHours, IPrincipalDirectory directory, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
 {
     private const string Module = "helpdesk";
     private const string Entity = "Team";
@@ -94,7 +100,7 @@ public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory,
         }
 
         var now = time.GetUtcNow();
-        var team = new Team { Id = ids.NewId(), Name = name, NameKey = name.ToLowerInvariant(), DefaultPriority = priority, CreatedAt = now, UpdatedAt = now };
+        var team = new Team { Id = ids.NewId(), Name = name, NameKey = name.ToLowerInvariant(), DefaultPriority = priority, Calendar = CheckCalendar(request.Calendar), TimeZone = CheckZone(request.TimeZone), OpeningHours = OpeningHoursText(request.OpeningHours), CreatedAt = now, UpdatedAt = now };
         store.Add(team);
         audit.RecordAction(Module, Entity, team.Id.ToString(), "create");
         await CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -129,6 +135,21 @@ public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory,
         else if (clearDefaultPriority)
         {
             team.DefaultPriority = null;
+        }
+
+        if (request.Calendar is not null)
+        {
+            team.Calendar = CheckCalendar(request.Calendar);
+        }
+
+        if (request.TimeZone is not null)
+        {
+            team.TimeZone = CheckZone(request.TimeZone);
+        }
+
+        if (request.OpeningHours is not null)
+        {
+            team.OpeningHours = OpeningHoursText(request.OpeningHours);
         }
 
         if (request.Active is { } active)
@@ -186,6 +207,20 @@ public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory,
     /// <summary>The active team with this id, or a validation error on <paramref name="path"/>.</summary>
     public async Task<Team> RequireActiveAsync(Guid id, string path, CancellationToken cancellationToken)
         => await store.GetAsync(id, cancellationToken).ConfigureAwait(false) is { Active: true } team ? team : throw new EolentValidationException([ValidationItem.Invalid(path)]);
+
+    private static string? OpeningHoursText(IReadOnlyDictionary<string, string[]>? hours) => OpeningHours.Normalise(hours);
+
+    private string? CheckCalendar(string? calendar)
+    {
+        var clean = HelpdeskText.Clean(calendar);
+        return clean is null ? null : clean.Length <= 50 && businessHours.KnowsCalendar(clean) ? clean : throw new EolentValidationException([ValidationItem.Invalid("calendar")]);
+    }
+
+    private static string? CheckZone(string? zone)
+    {
+        var clean = HelpdeskText.Clean(zone);
+        return clean is null ? null : clean.Length <= 64 && BusinessHours.TryZone(clean) is not null ? clean : throw new EolentValidationException([ValidationItem.Invalid("timeZone")]);
+    }
 
     private static string CheckName(string? name)
     {

@@ -216,6 +216,12 @@ public sealed class Ticket : ITenantScoped, IVersioned
     /// <summary>Seconds of calendar time from creation to the last move to <c>solved</c> (PRD DU4), or null.</summary>
     public long? ResolutionSeconds { get; set; }
 
+    /// <summary>The seconds of the team's opening hours between creation and the first response (PRD DU4); null without a team that has opening hours.</summary>
+    public long? FirstResponseBusinessSeconds { get; set; }
+
+    /// <summary>The seconds of the team's opening hours between creation and the last move to solved (PRD DU4).</summary>
+    public long? ResolutionBusinessSeconds { get; set; }
+
     /// <summary>The ticket this one was merged into (PRD T6), or null; set only while closed.</summary>
     public Guid? MergedIntoId { get; set; }
 
