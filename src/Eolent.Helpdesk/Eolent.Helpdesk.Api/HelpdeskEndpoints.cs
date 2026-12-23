@@ -44,6 +44,9 @@ public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, str
 /// <summary>Body of <c>helpdeskTicketsSetStatus</c>.</summary>
 public sealed record SetTicketStatusBody(string? Status);
 
+/// <summary>The answer of <c>helpdeskTicketsMarkSpam</c>: the closed ticket and whether its sender was blocked.</summary>
+public sealed record MarkSpamResponse(TicketResponse Ticket, bool SenderBlocked);
+
 /// <summary>One change of a ticket.</summary>
 public sealed record TicketChangeResponse(string Field, string? From, string? To, DateTimeOffset At, Guid? By, string Source);
 
@@ -129,6 +132,14 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<TicketResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/mark-spam", (Func<string, HttpContext, TicketService, SpamService, Task<IResult>>)MarkSpamAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsMarkSpam", Tenancy.TenantScoped, "Ticket", "Mark a ticket as spam: it becomes closed and leaves the lists; with blockSender the address of the one who wrote to open it is put on the blocked senders list. A closed ticket is refused with 409.")
+            .Accepts<MarkSpam>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<MarkSpamResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/set-status", (Func<string, HttpContext, TicketService, Task<IResult>>)SetStatusAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskTicketsSetStatus", Tenancy.TenantScoped, "Ticket", "Move a ticket between open, waitingForRequester, waitingForThirdParty and solved; new and closed are never set by hand, and a closed ticket is refused with 409.")
@@ -325,6 +336,19 @@ public static class HelpdeskEndpoints
         await service.SetStatusAsync(ticket, body.Status, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(ticket);
         return Results.Ok(Show(ticket));
+    }
+
+    private static async Task<IResult> MarkSpamAsync(string ticketId, HttpContext context, TicketService tickets, SpamService spam)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(ticket);
+        // The body is optional: without one the sender is not blocked.
+        var body = context.Request.HasJsonContentType()
+            ? await context.Request.ReadFromJsonAsync<MarkSpam>(context.RequestAborted).ConfigureAwait(false) ?? new MarkSpam()
+            : new MarkSpam();
+        var result = await spam.MarkAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(new MarkSpamResponse(Show(ticket), result.SenderBlocked));
     }
 
     private static async Task<IResult> HistoryAsync(string ticketId, HttpContext context, TicketService service)

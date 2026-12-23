@@ -221,6 +221,9 @@ public static class MailActions
     /// <summary>A message that would open a ticket was dropped because nobody could be named its requester.</summary>
     public const string Unresolved = "unresolved";
 
+    /// <summary>A message to a ticket marked as spam was dropped (PRD T8).</summary>
+    public const string SpamDropped = "spam-dropped";
+
     /// <summary>A public answer was queued as an e-mail to the requester (PRD CH3).</summary>
     public const string Send = "send";
 }
@@ -281,6 +284,12 @@ public sealed class InboundMailHandler(
         var looping = await IsLoopingAsync(fromKey, now, cancellationToken).ConfigureAwait(false);
 
         var ticket = await FindTicketAsync(message, recipients, cancellationToken).ConfigureAwait(false);
+        if (ticket is { Spam: true })
+        {
+            // A reply to a ticket marked as spam is more of the same: it opens nothing and is not stored (PRD T8).
+            audit.RecordAction(Module, "Ticket", ticket.Id.ToString(), MailActions.SpamDropped);
+            return;
+        }
 
         // The token is a bearer secret and a header can be forged, so who wrote the message is checked: the sender must be the requester or someone who already took part in the ticket (a copied colleague).
         var known = ticket is null || await IsKnownSenderAsync(ticket, fromKey, cancellationToken).ConfigureAwait(false);

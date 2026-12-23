@@ -381,6 +381,10 @@ public sealed class TicketService(
         {
             ticket.SolvedAt = now;
         }
+        else if (status == TicketStatuses.Closed)
+        {
+            ticket.ClosedAt = now;
+        }
 
         store.Add(Change(ticket, TicketFields.Status, from, status));
         audit.RecordAction(Module, Entity, ticket.Id.ToString(), "set-status");
