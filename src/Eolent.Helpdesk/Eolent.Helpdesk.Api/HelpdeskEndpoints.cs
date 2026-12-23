@@ -36,7 +36,12 @@ public sealed record TicketResponse(
     DateTimeOffset? ClosedAt,
     string Version,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? FirstResponseDueAt = null,
+    DateTimeOffset? ResolutionDueAt = null,
+    DateTimeOffset? FirstRespondedAt = null,
+    long? FirstResponseSeconds = null,
+    long? ResolutionSeconds = null);
 
 /// <summary>The envelope of a list of tickets (spec/api-conventions.md section 5).</summary>
 public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, string? NextCursor, int? TotalCount = null);
@@ -104,7 +109,7 @@ public static class HelpdeskEndpoints
 
     private static readonly ListQuerySpec TicketSpec = new()
     {
-        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester")],
+        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester"), new ListFilterSpec("overdue")],
         Sortable = ["createdAt"],
         DefaultSort = new ListSort("createdAt", Descending: true),
     };
@@ -113,9 +118,9 @@ public static class HelpdeskEndpoints
     public static IEndpointRouteBuilder MapEolentHelpdesk(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        endpoints.MapGet("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, ListCursorCodec, Task<IResult>>)ListTicketsAsync)
+        endpoints.MapGet("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, ListCursorCodec, TimeProvider, Task<IResult>>)ListTicketsAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester].")
+            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).")
             .EolentList(TicketSpec)
             .Produces<TicketListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, Task<IResult>>)CreateTicketAsync)
@@ -132,7 +137,7 @@ public static class HelpdeskEndpoints
             .Produces<TicketResponse>(StatusCodes.Status200OK);
         endpoints.MapPatch("/api/v1/helpdesk/tickets/{ticketId}", (Func<string, HttpContext, TicketService, Task<IResult>>)UpdateTicketAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
-            .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee or company (JSON Merge Patch); a closed ticket is refused with 409.")
+            .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.")
             .Accepts<UpdateTicket>("application/merge-patch+json", "application/json")
             .RequiresIfMatch()
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -334,7 +339,7 @@ public static class HelpdeskEndpoints
         return Results.NoContent();
     }
 
-    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt);
+    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds);
 
     private static OptionResponse Show(OptionValue o) => new(o.Id, o.Kind, o.Code, OptionService.NamesOf(o), o.Position, o.Active, o.Version);
 
@@ -425,7 +430,7 @@ public static class HelpdeskEndpoints
         return Results.Json(new TicketHistoryResponse([.. items.Select(static c => new TicketChangeResponse(c.Field, c.FromValue, c.ToValue, c.ChangedAt, c.ChangedBy, c.Source))]));
     }
 
-    private static async Task<IResult> ListTicketsAsync(HttpContext context, TicketService service, ListCursorCodec codec)
+    private static async Task<IResult> ListTicketsAsync(HttpContext context, TicketService service, ListCursorCodec codec, TimeProvider time)
     {
         var request = ListQueryParser.Parse(context.Request, TicketSpec);
         if (request.Sort.Count != 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending)
@@ -447,9 +452,16 @@ public static class HelpdeskEndpoints
             throw new EolentValidationException([ValidationItem.InvalidParameter("filter[priority]")]);
         }
 
+        var overdue = One("overdue");
+        if (overdue is not null && overdue is not ("true" or "false"))
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("filter[overdue]")]);
+        }
+
+        DateTimeOffset? OverdueNow() => overdue == "true" ? time.GetUtcNow() : null;
         var assignee = One("assignee");
         var assigneeId = assignee is null or "none" ? null : ReadGuid("filter[assignee]", assignee);
-        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")));
+        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow());
         TicketPosition? after = null;
         if (request.Cursor is not null)
         {

@@ -340,7 +340,7 @@
       "operationId": "helpdeskTicketsList",
       "method": "GET",
       "path": "/api/v1/helpdesk/tickets",
-      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester].",
+      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
@@ -367,7 +367,7 @@
       "operationId": "helpdeskTicketsUpdate",
       "method": "PATCH",
       "path": "/api/v1/helpdesk/tickets/{ticketId}",
-      "description": "Change the subject, priority, category, assignee or company (JSON Merge Patch); a closed ticket is refused with 409.",
+      "description": "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "Ticket"

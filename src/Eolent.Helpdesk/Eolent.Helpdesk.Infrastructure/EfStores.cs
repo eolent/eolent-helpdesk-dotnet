@@ -62,6 +62,13 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
             tickets = tickets.Where(t => t.AssigneeId == assignee);
         }
 
+        if (filter.OverdueAt is { } now)
+        {
+            // Overdue (PRD DU3): still being worked, and past a due time that is not met: the resolution due time, or the first-response due time while nobody has answered.
+            tickets = tickets.Where(t => t.Status != TicketStatuses.Solved && t.Status != TicketStatuses.Closed
+                && ((t.ResolutionDueAt != null && t.ResolutionDueAt < now) || (t.FirstResponseDueAt != null && t.FirstRespondedAt == null && t.FirstResponseDueAt < now)));
+        }
+
         if (filter.Unassigned)
         {
             tickets = tickets.Where(static t => t.AssigneeId == null);
