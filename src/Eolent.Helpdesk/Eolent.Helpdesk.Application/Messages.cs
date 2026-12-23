@@ -161,13 +161,14 @@ public sealed class MessageService(
         var message = await NewMessageAsync(ticket, MessageVisibilities.Public, text, cancellationToken).ConfigureAwait(false);
         // The answer is stored whether or not it can be e-mailed (no address, own support desk, no mail module): it is always shown in the ticket (PRD M5).
         _ = await mailOut.SendAsync(ticket, message, text, copies, cancellationToken).ConfigureAwait(false);
-        if (status is not null && status != ticket.Status)
+        var statusChanged = status is not null && status != ticket.Status;
+        if (status is not null && statusChanged)
         {
             ticketService.ApplyStatus(ticket, status);
         }
 
-        ticketService.NoteFirstResponse(ticket);
-        await ticketService.MeasureBusinessAsync(ticket, cancellationToken).ConfigureAwait(false);
+        var first = ticketService.NoteFirstResponse(ticket);
+        await ticketService.MeasureBusinessAsync(ticket, first, statusChanged && (ticket.Status == TicketStatuses.Solved || ticket.ResolutionSeconds is null), cancellationToken).ConfigureAwait(false);
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
         message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
         outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());

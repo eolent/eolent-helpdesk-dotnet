@@ -132,6 +132,22 @@ public sealed class BusinessHoursTests
         Assert.True(calendar >= 1);
         Assert.InRange(after.GetProperty("resolutionBusinessSeconds").GetInt64(), after.GetProperty("resolutionSeconds").GetInt64() - 1, after.GetProperty("resolutionSeconds").GetInt64());
 
+        // A value is measured once, at its event: a team that loses its hours later does not change the first response, and a ticket solved afterwards gets no business resolution time.
+        var late = await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/tickets", new { requesterKind = "person", requesterId = Person, subject = "Later", teamId }));
+        var lateId = late.GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{lateId}/messages", new { body = "Hello." })).StatusCode);
+        var teamUrl = "/api/v1/helpdesk/teams/" + teamId;
+        using var clear = new HttpRequestMessage(HttpMethod.Patch, teamUrl) { Content = HelpdeskHost.Json(new { openingHours = new { } }) };
+        clear.Headers.TryAddWithoutValidation("If-Match", (await ann.GetAsync(teamUrl)).Headers.ETag!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(clear)).StatusCode);
+        using var solve = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/helpdesk/tickets/{lateId}/actions/set-status") { Content = HelpdeskHost.Json(new { status = "solved" }) };
+        solve.Headers.TryAddWithoutValidation("If-Match", (await ann.GetAsync("/api/v1/helpdesk/tickets/" + lateId)).Headers.ETag!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(solve)).StatusCode);
+        var solved = await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + lateId));
+        Assert.NotEqual(JsonValueKind.Null, solved.GetProperty("firstResponseBusinessSeconds").ValueKind);
+        Assert.Equal(JsonValueKind.Null, solved.GetProperty("resolutionBusinessSeconds").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, solved.GetProperty("resolutionSeconds").ValueKind);
+
         // A team without hours measures nothing in business time.
         var plain = await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Plain" }));
         var other = await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/tickets", new { requesterKind = "person", requesterId = Person, subject = "None", teamId = plain.GetProperty("id").GetString() }));

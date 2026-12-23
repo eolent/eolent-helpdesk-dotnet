@@ -351,7 +351,7 @@ public sealed class InboundMailHandler(
         else if (known && ticket.Status is TicketStatuses.WaitingForRequester or TicketStatuses.WaitingForThirdParty or TicketStatuses.Solved)
         {
             tickets.ApplyStatus(ticket, TicketStatuses.Open);
-            await tickets.MeasureBusinessAsync(ticket, cancellationToken).ConfigureAwait(false);
+            await tickets.MeasureBusinessAsync(ticket, false, true, cancellationToken).ConfigureAwait(false);
         }
 
         await StoreAsync(ticket, message, messageId, known, isRequester, now, cancellationToken).ConfigureAwait(false);
