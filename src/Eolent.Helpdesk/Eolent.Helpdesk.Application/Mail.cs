@@ -285,8 +285,9 @@ public sealed class InboundMailHandler(
 
         var ticket = await FindTicketAsync(message, recipients, cancellationToken).ConfigureAwait(false);
 
-        // A message to a merged ticket belongs to the ticket it was merged into (PRD T6); a chain of merges is followed to its end.
-        for (var hops = 0; ticket is { MergedIntoId: { } into } && hops < 10; hops++)
+        // A message to a merged ticket belongs to the ticket it was merged into (PRD T6); a chain of merges is followed to its end (each ticket once, so a cycle that no merge makes cannot loop).
+        var seen = new HashSet<Guid>();
+        while (ticket is { MergedIntoId: { } into } && seen.Add(ticket.Id))
         {
             ticket = await tickets.FindAsync(into, cancellationToken).ConfigureAwait(false);
         }

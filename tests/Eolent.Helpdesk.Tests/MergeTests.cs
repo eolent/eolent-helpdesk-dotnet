@@ -114,6 +114,27 @@ public sealed class MergeTests
 
     [Fact]
     [Trait("requirement", "T6")]
+    public async Task A_reply_that_names_an_old_message_of_a_merged_chain_reaches_the_last_survivor()
+    {
+        await using var host = await HostAsync();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var (a, _) = await OpenByMailAsync(host, Requester, "<q1@x>", "First.");
+        var (b, _) = await OpenByMailAsync(host, Requester, "<q2@x>", "Second.");
+        var (c, _) = await OpenByMailAsync(host, Requester, "<q3@x>", "Third.");
+        Assert.Equal(HttpStatusCode.OK, (await MergeAsync(host, ann, a, new { targetId = b })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await MergeAsync(host, ann, b, new { targetId = c })).StatusCode);
+        var before = (await TicketIdsAsync(host)).Count;
+
+        // Only a header names the old message: the message moved with the merges, so the header finds the last survivor.
+        await host.ReceiveAsync(new InboundMailMessage("<q4@x>", new InboundMailAddress(Requester), [new InboundMailAddress(HelpdeskHost.Support)], "Unrelated subject", DateTimeOffset.UtcNow, [], "<q1@x>", null, null, "Still there?", null));
+
+        Assert.Equal(before, (await TicketIdsAsync(host)).Count);
+        Assert.Contains("Still there?", await TextsAsync(ann, c));
+        Assert.Equal(HttpStatusCode.OK, (await ann.GetAsync("/api/v1/helpdesk/tickets/" + a)).StatusCode);
+    }
+
+    [Fact]
+    [Trait("requirement", "T6")]
     public async Task Only_tickets_of_the_same_requester_that_are_open_are_merged_by_someone_who_may()
     {
         await using var host = await HostAsync();
