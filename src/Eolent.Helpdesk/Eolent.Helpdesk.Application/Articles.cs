@@ -186,6 +186,7 @@ public sealed partial class ArticleService(
     private const int MaxTerms = 8;
     private const int MaxNames = 10;
     private const int NameLength = 100;
+    private const int NamesColumn = 2000;
 
     // A support user is anyone who holds one of these; a requester holds Helpdesk.Requester (PRD KB2).
     private static readonly string[] SupportPermissions = ["Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", Manage];
@@ -552,7 +553,9 @@ public sealed partial class ArticleService(
             }
         }
 
-        return JsonSerializer.Serialize(clean, NamesJson);
+        // Quotes, backslashes and control characters grow when they are written as JSON, so the stored text is what must fit the column.
+        var json = JsonSerializer.Serialize(clean, NamesJson);
+        return json.Length > NamesColumn ? throw new EolentValidationException([ValidationItem.Invalid("names")]) : json;
     }
 
     /// <summary>The names of a category per language, from the stored JSON.</summary>

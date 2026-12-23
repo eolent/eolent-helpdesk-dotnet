@@ -155,6 +155,9 @@ public sealed class ArticleTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PatchAsync(ann, "/api/v1/helpdesk/article-categories/" + category, new { visibility = "internal" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PatchAsync(ann, "/api/v1/helpdesk/article-categories/" + category, new { visibility = "signedIn", sortOrder = 3 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, "/api/v1/helpdesk/article-categories", new { names = new { en = "" } })).StatusCode);
+        // Names that grow when written as JSON (a quote becomes two characters) and no longer fit the column are refused, not a server error.
+        var quotes = Enumerable.Range(0, 10).ToDictionary(static i => "q" + (char)('a' + i), static _ => new string('"', 100));
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, "/api/v1/helpdesk/article-categories", new { names = quotes })).StatusCode);
         // Ten long non-ASCII names still fit the column.
         var long10 = Enumerable.Range(0, 10).ToDictionary(static i => "l" + (char)('a' + i), static _ => new string('ž', 100));
         Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, "/api/v1/helpdesk/article-categories", new { names = long10 })).StatusCode);
