@@ -146,7 +146,8 @@ public sealed class MailOutTests
             var subject = MailOut.SubjectOf(ticket);
             Assert.True(subject.Length <= 255);
             Assert.EndsWith(tag, subject, StringComparison.Ordinal);
-            Assert.False(char.IsHighSurrogate(subject[subject.Length - tag.Length - 2]), $"split at {plain}");
+            var head = subject[..subject.LastIndexOf(tag, StringComparison.Ordinal)].TrimEnd();
+            Assert.False(char.IsHighSurrogate(head[^1]), $"split at {plain}");
         }
     }
 }
