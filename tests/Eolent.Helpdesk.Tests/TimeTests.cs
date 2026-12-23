@@ -130,7 +130,7 @@ public sealed class TimeTests
         Assert.Equal(JsonValueKind.Null, body.GetProperty("note").ValueKind);
         Assert.Equal(HttpStatusCode.BadRequest, (await WithEtagAsync(dora, HttpMethod.Patch, url, new { minutes = 0 })).StatusCode);
 
-        // Ann holds Helpdesk.Time.Manage: she may change it. Bob may not even see the operation.
+        // Ann holds Helpdesk.Time.Manage: she may change it. Bob lacks the permission to change tickets at all.
         Assert.Equal(HttpStatusCode.OK, (await WithEtagAsync(ann, HttpMethod.Patch, url, new { minutes = 50 })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await WithEtagAsync(host.Client(HelpdeskHost.Bob), HttpMethod.Delete, url, null)).StatusCode);
 

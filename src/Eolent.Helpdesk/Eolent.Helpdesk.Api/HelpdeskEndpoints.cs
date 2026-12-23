@@ -248,7 +248,7 @@ public static class HelpdeskEndpoints
             .Produces(StatusCodes.Status204NoContent);
         endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/time-entries", (Func<string, HttpContext, TicketService, TimeService, Task<IResult>>)ListTicketTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskTicketsTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged on a ticket, newest day first, at most 500; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).")
+            .EolentOperation(Module, "helpdeskTicketsTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged on a ticket, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).")
             .Produces<TimeEntryListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/time-entries", (Func<string, HttpContext, TicketService, TimeService, Task<IResult>>)LogTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
@@ -261,7 +261,7 @@ public static class HelpdeskEndpoints
             .Produces<TimeEntryResponse>(StatusCodes.Status201Created);
         endpoints.MapGet("/api/v1/helpdesk/time-entries", (Func<HttpContext, TimeService, Task<IResult>>)ListTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged in the tenant, newest day first, at most 500; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).")
+            .EolentOperation(Module, "helpdeskTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).")
             .Produces<TimeEntryListResponse>(StatusCodes.Status200OK);
         endpoints.MapPatch("/api/v1/helpdesk/time-entries/{entryId}", (Func<string, HttpContext, TimeService, Task<IResult>>)UpdateTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Update")

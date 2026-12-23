@@ -67,13 +67,8 @@
       "parent": "Helpdesk.Teams"
     },
     {
-      "name": "Helpdesk.Time",
-      "displayName": "Time entries"
-    },
-    {
       "name": "Helpdesk.Time.Manage",
-      "displayName": "Change other people's time entries",
-      "parent": "Helpdesk.Time"
+      "displayName": "Change other people's time entries"
     }
   ],
   "settings": [
@@ -566,7 +561,7 @@
       "operationId": "helpdeskTicketsTimeList",
       "method": "GET",
       "path": "/api/v1/helpdesk/tickets/{ticketId}/time-entries",
-      "description": "The time logged on a ticket, newest day first, at most 500; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
+      "description": "The time logged on a ticket, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "TimeEntry"
@@ -584,7 +579,7 @@
       "operationId": "helpdeskTimeList",
       "method": "GET",
       "path": "/api/v1/helpdesk/time-entries",
-      "description": "The time logged in the tenant, newest day first, at most 500; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
+      "description": "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "TimeEntry"

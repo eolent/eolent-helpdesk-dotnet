@@ -5489,7 +5489,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "The time logged on a ticket, newest day first, at most 500; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
+        "summary": "The time logged on a ticket, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
         "x-eolent-permission": "Helpdesk.Tickets.Read",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -5509,7 +5509,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The time logged on a ticket, newest day first, at most 500; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
+            "description": "The time logged on a ticket, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5839,7 +5839,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "The time logged in the tenant, newest day first, at most 500; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
+        "summary": "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
         "x-eolent-permission": "Helpdesk.Tickets.Read",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -5849,7 +5849,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The time logged in the tenant, newest day first, at most 500; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
+            "description": "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
             "content": {
               "application/json": {
                 "schema": {
