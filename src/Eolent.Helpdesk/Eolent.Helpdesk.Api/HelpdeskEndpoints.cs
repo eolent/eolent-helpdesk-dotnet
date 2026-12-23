@@ -225,7 +225,7 @@ public static class HelpdeskEndpoints
             .Produces<LinkResponse>(StatusCodes.Status201Created);
         endpoints.MapDelete("/api/v1/helpdesk/tickets/{ticketId}/links/{linkId}", (Func<string, string, HttpContext, TicketService, LinkService, Task<IResult>>)RemoveLinkAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
-            .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket; a closed ticket is refused with 409.")
+            .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status204NoContent);
         endpoints.MapGet("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)ListBlockedAsync)

@@ -89,7 +89,7 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
             link.EntityType = Check(request.EntityType, 128, "entityType", null);
             link.EntityId = Check(request.EntityId, 200, "entityId", null);
             // Length-prefixed, so that a separator inside a field cannot make two records one key.
-            link.TargetKey = "r:" + ticket.Id.ToString("N") + ":" + link.Module.Length + ":" + link.Module + link.EntityType.Length + ":" + link.EntityType + link.EntityId;
+            link.TargetKey = RecordKey(ticket.Id, link.Module, link.EntityType, link.EntityId);
         }
         else
         {
@@ -128,8 +128,12 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
         ticket.UpdatedAt = time.GetUtcNow();
         store.Remove(link);
         audit.RecordAction(Module, nameof(TicketLink), link.Id.ToString(), "delete");
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The key of a link to a record, length-prefixed so that a separator inside a field cannot make two records one key.</summary>
+    public static string RecordKey(Guid ticketId, string module, string entityType, string entityId)
+        => "r:" + ticketId.ToString("N") + ":" + module.Length + ":" + module + entityType.Length + ":" + entityType + entityId;
 
     /// <summary>The key of a pair of tickets, the same from either end: <c>t:</c> and the two ids in order.</summary>
     internal static string TicketPairKey(Guid a, Guid b) => a.CompareTo(b) <= 0 ? "t:" + a.ToString("N") + ":" + b.ToString("N") : "t:" + b.ToString("N") + ":" + a.ToString("N");

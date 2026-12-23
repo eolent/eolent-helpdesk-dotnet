@@ -405,7 +405,7 @@
       "operationId": "helpdeskTicketsLinksDelete",
       "method": "DELETE",
       "path": "/api/v1/helpdesk/tickets/{ticketId}/links/{linkId}",
-      "description": "Remove a link that starts at the ticket; a closed ticket is refused with 409.",
+      "description": "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.",
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "TicketLink"

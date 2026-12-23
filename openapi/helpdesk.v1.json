@@ -3197,7 +3197,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "Remove a link that starts at the ticket; a closed ticket is refused with 409.",
+        "summary": "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.",
         "x-eolent-permission": "Helpdesk.Tickets.Update",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -3225,7 +3225,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Remove a link that starts at the ticket; a closed ticket is refused with 409."
+            "description": "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409."
           },
           "400": {
             "description": "The request is malformed or fails validation, or a tenant is required.",
@@ -3268,7 +3268,7 @@
             }
           },
           "409": {
-            "description": "Remove a link that starts at the ticket; a closed ticket is refused with 409.",
+            "description": "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.",
             "content": {
               "application/problem+json": {
                 "schema": {

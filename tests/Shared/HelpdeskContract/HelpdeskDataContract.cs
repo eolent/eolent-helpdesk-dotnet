@@ -316,7 +316,7 @@ public abstract class HelpdeskDataContract
         Task AddAsync(Guid tenant) => InMailAsync(host, tenant, async sp =>
         {
             var context = sp.GetRequiredService<EolentDbContext>();
-            context.Set<TicketLink>().Add(new TicketLink { Id = Guid.NewGuid(), TicketId = ticket, Kind = LinkKinds.Record, Module = "crm", EntityType = "Deal", EntityId = "d-1", TargetKey = "r:x:3:crm4:Deald-1", CreatedAt = DateTimeOffset.UtcNow });
+            context.Set<TicketLink>().Add(new TicketLink { Id = Guid.NewGuid(), TicketId = ticket, Kind = LinkKinds.Record, Module = "crm", EntityType = "Deal", EntityId = "d-1", TargetKey = Eolent.Helpdesk.Application.LinkService.RecordKey(ticket, "crm", "Deal", "d-1"), CreatedAt = DateTimeOffset.UtcNow });
             await context.SaveChangesAsync();
             return 0;
         });
