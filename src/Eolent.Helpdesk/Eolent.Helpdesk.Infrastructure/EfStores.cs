@@ -355,3 +355,96 @@ public sealed class EfTimeStore(EolentDbContext context) : ITimeStore
     /// <inheritdoc />
     public void Remove(TimeEntry entry) => context.Set<TimeEntry>().Remove(entry);
 }
+
+
+/// <summary>The knowledge base store over the application's context.</summary>
+public sealed class EfArticleStore(EolentDbContext context) : IArticleStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArticleCategory>> ListCategoriesAsync(CancellationToken cancellationToken)
+        => await context.Set<ArticleCategory>().AsNoTracking().OrderBy(static c => c.SortOrder).ThenBy(static c => c.CreatedAt).ThenBy(static c => c.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<ArticleCategory?> GetCategoryAsync(Guid id, CancellationToken cancellationToken) => context.Set<ArticleCategory>().SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> HasMoreOpenArticleAsync(Guid categoryId, int rank, CancellationToken cancellationToken)
+    {
+        var tooOpen = ArticleVisibilities.All.Where(v => ArticleVisibilities.Rank(v) > rank).ToList();
+        return context.Set<Article>().AnyAsync(a => a.CategoryId == categoryId && tooOpen.Contains(a.Visibility), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Add(ArticleCategory category) => context.Set<ArticleCategory>().Add(category);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Article>> ListAsync(ArticleFilter filter, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var articles = context.Set<Article>().AsNoTracking();
+        if (filter.Visibilities is { } visibilities)
+        {
+            var allowed = visibilities.ToList();
+            articles = articles.Where(a => allowed.Contains(a.Visibility));
+        }
+
+        if (filter.PublishedOnly)
+        {
+            articles = articles.Where(static a => a.State == ArticleStates.Published);
+        }
+
+        if (filter.State is { } state)
+        {
+            articles = articles.Where(a => a.State == state);
+        }
+
+        if (filter.CategoryId is { } category)
+        {
+            articles = articles.Where(a => a.CategoryId == category);
+        }
+
+        foreach (var term in filter.Terms)
+        {
+            var t = term;
+            articles = articles.Where(a => a.SearchText != null && a.SearchText.Contains(t));
+        }
+
+        var preferred = filter.PreferredLanguage;
+        return await articles
+            .OrderBy(a => a.Language == preferred ? 0 : 1)
+            .ThenBy(static a => a.Title)
+            .ThenBy(static a => a.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<Article?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<Article>().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Article?> GetBySlugAsync(string language, string slug, CancellationToken cancellationToken)
+        => context.Set<Article>().SingleOrDefaultAsync(a => a.Language == language && a.Slug == slug, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> SlugTakenAsync(string language, string slug, Guid? exceptId, CancellationToken cancellationToken)
+        => context.Set<Article>().AnyAsync(a => a.Language == language && a.Slug == slug && (exceptId == null || a.Id != exceptId), cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(Article article) => context.Set<Article>().Add(article);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArticleVersion>> ListVersionsAsync(Guid articleId, CancellationToken cancellationToken)
+        => await context.Set<ArticleVersion>().AsNoTracking().Where(v => v.ArticleId == articleId).OrderByDescending(static v => v.PublishedAt).ThenBy(static v => v.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<ArticleVersion?> GetVersionAsync(Guid articleId, Guid versionId, CancellationToken cancellationToken)
+        => context.Set<ArticleVersion>().AsNoTracking().SingleOrDefaultAsync(v => v.ArticleId == articleId && v.Id == versionId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> IsVersionFileAsync(Guid articleId, Guid fileId, CancellationToken cancellationToken)
+        => context.Set<ArticleVersion>().AnyAsync(v => v.ArticleId == articleId && v.BodyFileId == fileId, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(ArticleVersion version) => context.Set<ArticleVersion>().Add(version);
+}

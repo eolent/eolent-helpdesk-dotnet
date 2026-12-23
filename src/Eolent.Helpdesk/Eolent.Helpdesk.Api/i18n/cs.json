@@ -22,5 +22,11 @@
   "Helpdesk.Time.UserOnly.Title": "Čas zapisují uživatelé",
   "Helpdesk.Time.UserOnly.Detail": "Čas zapisuje uživatel, ne agent.",
   "Helpdesk.Time.NotOwn.Title": "Cizí záznam",
-  "Helpdesk.Time.NotOwn.Detail": "Záznam patří někomu jinému; jeho změna vyžaduje oprávnění spravovat záznamy času."
+  "Helpdesk.Time.NotOwn.Detail": "Záznam patří někomu jinému; jeho změna vyžaduje oprávnění spravovat záznamy času.",
+  "Helpdesk.Articles.SlugTaken.Title": "Adresa je obsazená",
+  "Helpdesk.Articles.SlugTaken.Detail": "Jiný článek v tomto jazyce už má tuto adresu.",
+  "Helpdesk.Articles.VisibilityTooOpen.Title": "Příliš otevřený pro kategorii",
+  "Helpdesk.Articles.VisibilityTooOpen.Detail": "Článek nemůže být otevřenější, než dovoluje jeho kategorie.",
+  "Helpdesk.Articles.NoBody.Title": "Článek nemá text",
+  "Helpdesk.Articles.NoBody.Detail": "Před zveřejněním napište text."
 }

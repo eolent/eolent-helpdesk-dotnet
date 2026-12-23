@@ -354,6 +354,25 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "KB1")]
+    public async Task An_article_slug_is_unique_per_tenant_and_language()
+    {
+        await using var host = NewHost();
+        Task AddAsync(Guid tenant, string language, string slug) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Article>().Add(new Article { Id = Guid.NewGuid(), CategoryId = Guid.NewGuid(), Slug = slug, Language = language, Title = "T", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, "en", "reset-password");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, "en", "reset-password"));
+        await AddAsync(TenantA, "cs", "reset-password");
+        await AddAsync(TenantB, "en", "reset-password");
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {

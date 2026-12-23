@@ -69,6 +69,19 @@
     {
       "name": "Helpdesk.Time.Manage",
       "displayName": "Change other people's time entries"
+    },
+    {
+      "name": "Helpdesk.Articles",
+      "displayName": "Knowledge base"
+    },
+    {
+      "name": "Helpdesk.Articles.Manage",
+      "displayName": "Write and publish articles and manage their categories",
+      "parent": "Helpdesk.Articles"
+    },
+    {
+      "name": "Helpdesk.Requester",
+      "displayName": "Use the helpdesk as a requester (read the articles for signed-in people)"
     }
   ],
   "settings": [
@@ -166,6 +179,18 @@
     {
       "name": "TimeEntry",
       "description": "Time a support user spent on a ticket.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "ArticleCategory",
+      "description": "A group of knowledge base articles.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "Article",
+      "description": "An article of the knowledge base; its text is a file of the files module.",
       "tenancy": "tenantScoped",
       "auditing": true
     }
@@ -285,9 +310,136 @@
       "code": "Helpdesk.Time.NotOwn",
       "status": 403,
       "description": "The entry is another person's; changing it needs Helpdesk.Time.Manage."
+    },
+    {
+      "code": "Helpdesk.Articles.SlugTaken",
+      "status": 409,
+      "description": "Another article of the language has this slug."
+    },
+    {
+      "code": "Helpdesk.Articles.VisibilityTooOpen",
+      "status": 422,
+      "description": "An article cannot be more open than its category."
+    },
+    {
+      "code": "Helpdesk.Articles.NoBody",
+      "status": 422,
+      "description": "An article without a text cannot be published."
     }
   ],
   "operations": [
+    {
+      "operationId": "helpdeskArticleCategoriesList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/article-categories",
+      "description": "The knowledge base categories the caller may see, by place: a manager sees all, a reader those whose visibility they may read (public for everyone, signedIn for requesters and support users, internal for readers of tickets).",
+      "tenancy": "tenantScoped",
+      "entity": "ArticleCategory"
+    },
+    {
+      "operationId": "helpdeskArticleCategoriesCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/article-categories",
+      "description": "Make a category: its names per language (one to ten), a place and the most open visibility its articles may have (public by default).",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "ArticleCategory"
+    },
+    {
+      "operationId": "helpdeskArticleCategoriesGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/article-categories/{categoryId}",
+      "description": "One category; 404 for one the caller may not see.",
+      "tenancy": "tenantScoped",
+      "entity": "ArticleCategory"
+    },
+    {
+      "operationId": "helpdeskArticleCategoriesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/article-categories/{categoryId}",
+      "description": "Change the names, the place or the visibility of a category; the visibility cannot become less open than an article of the category already is (422).",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "ArticleCategory"
+    },
+    {
+      "operationId": "helpdeskArticlesList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles",
+      "description": "The articles the caller may read, at most 100, without their text. A reader sees published articles whose visibility they may read (public for everyone, signedIn for requesters and support users, internal for readers of tickets); a manager sees all, drafts included. q searches the published title and the start of the text (every word must match); language puts that language first; category and state (a manager) narrow the list.",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/articles",
+      "description": "Write a draft article: a category, a title, an optional text (plain text or Markdown, up to 100 000 characters; never HTML), a language (en by default), a visibility (the category's by default; never more open than the category, 422) and a slug (made from the title when absent; taken in the language: 409).",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesGetBySlug",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles/by-slug/{language}/{slug}",
+      "description": "One article by its language and slug, as helpdeskArticlesGet shows it.",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles/{articleId}",
+      "description": "One article with its text; 404 for one the caller may not read. A reader sees the published version; a manager the working copy, or the published version with view=published.",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/articles/{articleId}",
+      "description": "Change the working copy: category, title, text, language, visibility or slug. A published article keeps showing its published version until it is published again.",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesPublish",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/articles/{articleId}/actions/publish",
+      "description": "Publish the working copy as a new version, kept with who published it and when; an article without a text is refused (422), and one whose working copy has not changed since its last version gets no new version.",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesUnpublish",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/articles/{articleId}/actions/unpublish",
+      "description": "Take an article back to a draft; its versions stay.",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesVersions",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles/{articleId}/versions",
+      "description": "The published versions of an article, newest first, with who published each and when.",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesVersionGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles/{articleId}/versions/{versionId}",
+      "description": "One published version with its text.",
+      "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
     {
       "operationId": "helpdeskBlockedSendersList",
       "method": "GET",
