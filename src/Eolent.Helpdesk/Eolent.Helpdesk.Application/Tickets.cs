@@ -27,8 +27,9 @@ public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
 /// <param name="Priority">One priority, or null.</param>
 /// <param name="Category">One category code, or null.</param>
 /// <param name="RequesterId">One requester, or null.</param>
+/// <param name="TeamId">One team, or null.</param>
 /// <param name="OverdueAt">When set, only the tickets that are overdue at this moment: not solved or closed, and past a due time that is not met (PRD DU3).</param>
-public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null);
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null);
 
 /// <summary>A page of tickets, newest first.</summary>
 public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
@@ -42,7 +43,8 @@ public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
 /// <param name="CompanyId">A Parties company.</param>
 /// <param name="AssigneeId">An active user who works the ticket.</param>
 /// <param name="Channel"><c>agent</c> (the default) or <c>api</c>; the other channels are set by the module itself.</param>
-public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, string? Subject, string? Priority = null, string? Category = null, Guid? CompanyId = null, Guid? AssigneeId = null, string? Channel = null);
+/// <param name="TeamId">An active team; the ticket starts with the team's default priority unless <paramref name="Priority"/> is given, and an assignee must be a member of the team.</param>
+public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, string? Subject, string? Priority = null, string? Category = null, Guid? CompanyId = null, Guid? AssigneeId = null, string? Channel = null, Guid? TeamId = null);
 
 /// <summary>The fields a client may change on a ticket (PRD T4) as a merge patch: an absent field is left alone and <c>null</c> clears it. The requester, the channel, the number and the status are not here: the status has its own action.</summary>
 /// <param name="Subject">The subject, up to 255 characters.</param>
@@ -50,9 +52,10 @@ public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, stri
 /// <param name="Category">A code of the tenant's list of categories; null clears it.</param>
 /// <param name="AssigneeId">An active user; null clears it.</param>
 /// <param name="CompanyId">A Parties company; null clears it.</param>
+/// <param name="TeamId">An active team; null clears it. A change of team clears an assignee who is not a member of the new team.</param>
 /// <param name="FirstResponseDueAt">When the first response is due (an ISO 8601 time); null clears it (PRD DU1).</param>
 /// <param name="ResolutionDueAt">When the resolution is due; null clears it.</param>
-public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId, DateTimeOffset? FirstResponseDueAt = null, DateTimeOffset? ResolutionDueAt = null);
+public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId, Guid? TeamId = null, DateTimeOffset? FirstResponseDueAt = null, DateTimeOffset? ResolutionDueAt = null);
 
 /// <summary>The persistence the ticket use cases need.</summary>
 public interface ITicketStore
@@ -145,6 +148,7 @@ public static class HelpdeskEvents
 public sealed class TicketService(
     ITicketStore store,
     OptionService options,
+    ITeamStore teams,
     ServiceLevels serviceLevels,
     IPrincipalDirectory directory,
     ICallerAccessor callers,
@@ -155,7 +159,7 @@ public sealed class TicketService(
     TimeProvider time) : IHelpdesk
 {
     /// <summary>The names a ticket patch may carry.</summary>
-    public static IReadOnlyList<string> PatchNames { get; } = ["subject", "priority", "category", "assigneeId", "companyId", "firstResponseDueAt", "resolutionDueAt"];
+    public static IReadOnlyList<string> PatchNames { get; } = ["subject", "priority", "category", "assigneeId", "companyId", "teamId", "firstResponseDueAt", "resolutionDueAt"];
 
     private const string Module = "helpdesk";
     private const string Entity = "Ticket";
@@ -197,9 +201,14 @@ public sealed class TicketService(
             throw new EolentValidationException([ValidationItem.Invalid("requesterId")]);
         }
 
-        var priority = CheckPriority(request.Priority) ?? TicketPriorities.Normal;
+        var team = request.TeamId is { } teamId ? await RequireTeamAsync(teamId, "teamId", cancellationToken).ConfigureAwait(false) : null;
+        var priority = CheckPriority(request.Priority) ?? team?.DefaultPriority ?? TicketPriorities.Normal;
         var category = await options.RequireActiveAsync(OptionKinds.Category, HelpdeskText.Clean(request.Category), "category", cancellationToken).ConfigureAwait(false);
         var assignee = request.AssigneeId is { } given ? await RequireAssigneeAsync(given, cancellationToken).ConfigureAwait(false) : (Guid?)null;
+        if (team is not null && assignee is { } member && await teams.GetMemberAsync(team.Id, member, cancellationToken).ConfigureAwait(false) is null)
+        {
+            throw new EolentValidationException([new ValidationItem(HelpdeskErrors.AssigneeInvalid, "assigneeId", null, null)]);
+        }
         var channel = HelpdeskText.Clean(request.Channel) ?? TicketChannels.Agent;
         if (channel is not (TicketChannels.Agent or TicketChannels.Api))
         {
@@ -211,7 +220,7 @@ public sealed class TicketService(
             return await HelpdeskTransactions.RunAsync(unit, async token =>
         {
             // Everything that changes is rebuilt on every attempt: a repeat starts with a clean change tracker.
-            var ticket = await AddTicketAsync(kind, requester, subject, channel, null, token, priority, category, request.CompanyId, assignee).ConfigureAwait(false);
+            var ticket = await AddTicketAsync(kind, requester, subject, channel, null, token, priority, category, request.CompanyId, assignee, team?.Id).ConfigureAwait(false);
             await unit.CommitAsync(token).ConfigureAwait(false);
             return ticket;
         }, cancellationToken).ConfigureAwait(false);
@@ -237,7 +246,8 @@ public sealed class TicketService(
         string? priority = null,
         string? category = null,
         Guid? companyId = null,
-        Guid? assignee = null)
+        Guid? assignee = null,
+        Guid? teamId = null)
     {
         ArgumentNullException.ThrowIfNull(requesterKind);
         ArgumentNullException.ThrowIfNull(subject);
@@ -263,6 +273,7 @@ public sealed class TicketService(
             Priority = priority ?? TicketPriorities.Normal,
             Category = category,
             AssigneeId = assignee,
+            TeamId = teamId,
             Channel = channel,
             FollowUpOfId = followUpOf,
             Token = NewToken(),
@@ -313,6 +324,27 @@ public sealed class TicketService(
             : ticket.Category;
         var assignee = patch.Has("assigneeId") ? await ReadAssigneeAsync(patch.Apply("assigneeId", null), cancellationToken).ConfigureAwait(false) : ticket.AssigneeId;
         var company = patch.Has("companyId") ? ReadId(patch.Apply("companyId", null), "companyId") : ticket.CompanyId;
+        var team = ticket.TeamId;
+        if (patch.Has("teamId"))
+        {
+            team = ReadId(patch.Apply("teamId", null), "teamId");
+            if (team is { } wanted && team != ticket.TeamId)
+            {
+                await RequireTeamAsync(wanted, "teamId", cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (team is { } owner && assignee is { } person && (assignee != ticket.AssigneeId || team != ticket.TeamId) && await teams.GetMemberAsync(owner, person, cancellationToken).ConfigureAwait(false) is null)
+        {
+            // An assignee is a member of the ticket's team (PRD T4): one named by the client who is not is refused; one a change of team leaves behind is cleared.
+            if (patch.Has("assigneeId") && assignee != ticket.AssigneeId)
+            {
+                throw new EolentValidationException([new ValidationItem(HelpdeskErrors.AssigneeInvalid, "assigneeId", null, null)]);
+            }
+
+            assignee = null;
+        }
+
         var firstDue = patch.Has("firstResponseDueAt") ? ReadTime(patch.Apply("firstResponseDueAt", null), "firstResponseDueAt") : ticket.FirstResponseDueAt;
         var resolutionDue = patch.Has("resolutionDueAt") ? ReadTime(patch.Apply("resolutionDueAt", null), "resolutionDueAt") : ticket.ResolutionDueAt;
 
@@ -323,10 +355,20 @@ public sealed class TicketService(
             outbox.Publish(HelpdeskEvents.TicketPriorityChanged, new TicketCodeChangedEventData(ticket.Id, ticket.Priority, priority), ticket.Id.ToString());
         }
 
+        var teamChanged = team != ticket.TeamId;
+        if (teamChanged)
+        {
+            changes.Add(Change(ticket, TicketFields.Team, ticket.TeamId?.ToString(), team?.ToString()));
+        }
+
         if (assignee != ticket.AssigneeId)
         {
             changes.Add(Change(ticket, TicketFields.Assignee, ticket.AssigneeId?.ToString(), assignee?.ToString()));
-            outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
+        }
+
+        if (teamChanged || assignee != ticket.AssigneeId)
+        {
+            outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, team, assignee), ticket.Id.ToString());
         }
 
         if (category != ticket.Category)
@@ -350,6 +392,7 @@ public sealed class TicketService(
         }
 
         var priorityChanged = priority != ticket.Priority;
+        ticket.TeamId = team;
         ticket.FirstResponseDueAt = firstDue;
         ticket.ResolutionDueAt = resolutionDue;
         ticket.Subject = subject;
@@ -361,6 +404,11 @@ public sealed class TicketService(
         foreach (var change in changes)
         {
             store.Add(change);
+        }
+
+        if (teamChanged)
+        {
+            await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Team, cancellationToken).ConfigureAwait(false);
         }
 
         if (priorityChanged)
@@ -449,6 +497,9 @@ public sealed class TicketService(
         ticket.FirstRespondedAt = now;
         ticket.FirstResponseSeconds = Seconds(ticket.CreatedAt, now);
     }
+
+    private async Task<Team> RequireTeamAsync(Guid id, string path, CancellationToken cancellationToken)
+        => await teams.GetAsync(id, cancellationToken).ConfigureAwait(false) is { Active: true } team ? team : throw new EolentValidationException([ValidationItem.Invalid(path)]);
 
     private static long Seconds(DateTimeOffset from, DateTimeOffset to) => Math.Max(0, (long)(to - from).TotalSeconds);
 

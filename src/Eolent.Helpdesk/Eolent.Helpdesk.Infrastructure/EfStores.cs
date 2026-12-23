@@ -69,6 +69,11 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
                 && ((t.ResolutionDueAt != null && t.ResolutionDueAt < now) || (t.FirstResponseDueAt != null && t.FirstRespondedAt == null && t.FirstResponseDueAt < now)));
         }
 
+        if (filter.TeamId is { } team)
+        {
+            tickets = tickets.Where(t => t.TeamId == team);
+        }
+
         if (filter.Unassigned)
         {
             tickets = tickets.Where(static t => t.AssigneeId == null);
@@ -162,6 +167,13 @@ public sealed class EfMailStore(EolentDbContext context) : IMailStore
 
     /// <inheritdoc />
     public Task<Ticket?> FindTicketByTokenAsync(string token, CancellationToken cancellationToken) => context.Set<Ticket>().SingleOrDefaultAsync(t => t.Token == token, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Guid?> GetSupportTeamAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
+    {
+        var wanted = keys.Distinct(StringComparer.Ordinal).ToList();
+        return await context.Set<SupportAddress>().AsNoTracking().Where(a => wanted.Contains(a.AddressKey) && a.TeamId != null).OrderBy(static a => a.CreatedAt).ThenBy(static a => a.Id).Select(static a => a.TeamId).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlySet<string>> FindSupportKeysAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
@@ -263,4 +275,38 @@ public sealed class EfMergeStore(EolentDbContext context) : IMergeStore
     /// <inheritdoc />
     public async Task<IReadOnlyList<TicketLink>> GetLinksAsync(Guid ticketId, CancellationToken cancellationToken)
         => await context.Set<TicketLink>().Where(l => l.TicketId == ticketId || l.TargetTicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+}
+
+/// <summary>The team store over the application's context.</summary>
+public sealed class EfTeamStore(EolentDbContext context) : ITeamStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Team>> ListAsync(CancellationToken cancellationToken)
+        => await context.Set<Team>().AsNoTracking().OrderBy(static t => t.Name).ThenBy(static t => t.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<Team?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<Team>().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> NameTakenAsync(string name, Guid? exceptId, CancellationToken cancellationToken)
+    {
+        var key = name.ToLowerInvariant();
+        return context.Set<Team>().AnyAsync(t => t.NameKey == key && (exceptId == null || t.Id != exceptId), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TeamMember>> GetMembersAsync(IReadOnlyCollection<Guid> teamIds, CancellationToken cancellationToken)
+        => await context.Set<TeamMember>().AsNoTracking().Where(m => teamIds.Contains(m.TeamId)).OrderBy(static m => m.AddedAt).ThenBy(static m => m.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<TeamMember?> GetMemberAsync(Guid teamId, Guid userId, CancellationToken cancellationToken) => context.Set<TeamMember>().SingleOrDefaultAsync(m => m.TeamId == teamId && m.UserId == userId, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(Team team) => context.Set<Team>().Add(team);
+
+    /// <inheritdoc />
+    public void Add(TeamMember member) => context.Set<TeamMember>().Add(member);
+
+    /// <inheritdoc />
+    public void Remove(TeamMember member) => context.Set<TeamMember>().Remove(member);
 }

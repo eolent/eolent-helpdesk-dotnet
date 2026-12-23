@@ -56,6 +56,9 @@ public sealed class SupportAddress : ITenantScoped
     /// <summary>The address trimmed and lower-cased; unique within the tenant.</summary>
     public string AddressKey { get; set; } = string.Empty;
 
+    /// <summary>The team the address belongs to (PRD CH1): a ticket opened by mail to it is the team's, or null.</summary>
+    public Guid? TeamId { get; set; }
+
     /// <summary>When it was added.</summary>
     public DateTimeOffset CreatedAt { get; set; }
 }
