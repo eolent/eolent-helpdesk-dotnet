@@ -198,10 +198,10 @@ public sealed class BusinessSchedule
     private DateTimeOffset At(DateOnly day, TimeOnly time)
     {
         var local = day.ToDateTime(time, DateTimeKind.Unspecified);
-        if (_zone.IsInvalidTime(local))
+        while (_zone.IsInvalidTime(local))
         {
-            // The clock skips this moment: it is the first moment after the gap.
-            local = local.AddHours(1);
+            // The clock skips this moment: the hours start at the first moment after the gap.
+            local = local.AddMinutes(1);
         }
 
         return new DateTimeOffset(local, _zone.GetUtcOffset(local)).ToUniversalTime();

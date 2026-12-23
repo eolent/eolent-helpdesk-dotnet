@@ -64,6 +64,18 @@ public sealed class BusinessHoursTests
 
     [Fact]
     [Trait("requirement", "DU2")]
+    public void Hours_that_start_inside_a_clock_gap_start_after_the_gap()
+    {
+        // In Prague the clock jumps from 02:00 to 03:00 on 29 March 2026: hours from 02:30 to 04:00 are open from 03:00.
+        var sunday = OpeningHours.Parse(OpeningHours.Normalise(new Dictionary<string, string[]> { ["sun"] = ["02:30-04:00"] }));
+        var schedule = new BusinessSchedule(TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"), null, sunday);
+
+        Assert.Equal(3600, schedule.SecondsBetween(new DateTimeOffset(2026, 3, 29, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 3, 30, 0, 0, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateTimeOffset(2026, 3, 29, 1, 0, 0, TimeSpan.Zero), schedule.AddSeconds(new DateTimeOffset(2026, 3, 29, 0, 0, 0, TimeSpan.Zero), 0));
+    }
+
+    [Fact]
+    [Trait("requirement", "DU2")]
     public void Opening_hours_are_checked_and_stored_in_order()
     {
         var stored = OpeningHours.Normalise(new Dictionary<string, string[]> { ["tue"] = ["13:00-17:00", "09:00-12:00"], ["mon"] = ["00:00-24:00"] });
