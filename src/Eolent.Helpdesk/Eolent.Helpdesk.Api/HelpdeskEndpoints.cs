@@ -47,6 +47,12 @@ public sealed record SetTicketStatusBody(string? Status);
 /// <summary>The answer of <c>helpdeskTicketsMarkSpam</c>: the closed ticket and whether its sender was blocked.</summary>
 public sealed record MarkSpamResponse(TicketResponse Ticket, bool SenderBlocked);
 
+/// <summary>One link of a ticket (PRD T5).</summary>
+public sealed record LinkResponse(Guid Id, string Kind, string Direction, Guid? TicketId, string? Module, string? EntityType, string? EntityId, DateTimeOffset CreatedAt, Guid? CreatedBy);
+
+/// <summary>The links of a ticket.</summary>
+public sealed record LinkListResponse(IReadOnlyList<LinkResponse> Items);
+
 /// <summary>One change of a ticket.</summary>
 public sealed record TicketChangeResponse(string Field, string? From, string? To, DateTimeOffset At, Guid? By, string Source);
 
@@ -205,6 +211,23 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Teams.Manage")
             .EolentOperation(Module, "helpdeskSupportAddressesDelete", Tenancy.TenantScoped, "SupportAddress", "Remove a support address; mail to it opens no more tickets, and answers to tickets that carry a token still arrive.")
             .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/links", (Func<string, HttpContext, TicketService, LinkService, Task<IResult>>)ListLinksAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsLinks", Tenancy.TenantScoped, "TicketLink", "The links that start at a ticket (direction out) and those of other tickets that point at it (direction in): related and duplicateOf links between tickets and links to records of other modules.")
+            .Produces<LinkListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/links", (Func<string, HttpContext, TicketService, LinkService, Task<IResult>>)AddLinkAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsLinksCreate", Tenancy.TenantScoped, "TicketLink", "Link a ticket to another ticket (related or duplicateOf, with ticketId) or to a record of another module (record, with module, entityType and entityId as text). Up to twenty links start at a ticket (422 beyond that); a link that exists is refused with 409; a closed ticket is refused with 409.")
+            .Idempotent()
+            .Accepts<AddLink>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .Produces<LinkResponse>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/helpdesk/tickets/{ticketId}/links/{linkId}", (Func<string, string, HttpContext, TicketService, LinkService, Task<IResult>>)RemoveLinkAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status204NoContent);
         endpoints.MapGet("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)ListBlockedAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskBlockedSendersList", Tenancy.TenantScoped, "BlockedSender", "The senders from whom no ticket is opened.")
@@ -258,6 +281,30 @@ public static class HelpdeskEndpoints
     private static async Task<IResult> RemoveSupportAddressAsync(string addressId, HttpContext context, ChannelService service)
     {
         await service.RemoveSupportAddressAsync(ParseId(addressId), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static LinkResponse Show(LinkView v) => new(v.Link.Id, v.Link.Kind, v.Direction, v.Direction == "out" ? v.Link.TargetTicketId : v.Link.TicketId, v.Link.Module, v.Link.EntityType, v.Link.EntityId, v.Link.CreatedAt, v.Link.CreatedBy);
+
+    private static async Task<IResult> ListLinksAsync(string ticketId, HttpContext context, TicketService tickets, LinkService links)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new LinkListResponse([.. (await links.ListAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false)).Select(Show)]));
+    }
+
+    private static async Task<IResult> AddLinkAsync(string ticketId, HttpContext context, TicketService tickets, LinkService links)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var request = await context.Request.ReadFromJsonAsync<AddLink>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var link = await links.AddAsync(ticket, request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/tickets/{ticket.Id}/links/{link.Id}", Show(new LinkView(link, "out")));
+    }
+
+    private static async Task<IResult> RemoveLinkAsync(string ticketId, string linkId, HttpContext context, TicketService tickets, LinkService links)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        await links.RemoveAsync(ticket, ParseId(linkId), context.RequestAborted).ConfigureAwait(false);
         return Results.NoContent();
     }
 

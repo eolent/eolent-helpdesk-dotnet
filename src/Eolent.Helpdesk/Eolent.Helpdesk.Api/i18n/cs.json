@@ -14,5 +14,7 @@
   "Helpdesk.Assignee.Invalid.Title": "Řešitel není platný",
   "Helpdesk.Assignee.Invalid.Detail": "Vyberte aktivního uživatele jako řešitele.",
   "Helpdesk.Mail.Processing.Title": "Stále se zpracovává",
-  "Helpdesk.Mail.Processing.Detail": "První doručení této zprávy se ještě zpracovává, zkuste to později."
+  "Helpdesk.Mail.Processing.Detail": "První doručení této zprávy se ještě zpracovává, zkuste to později.",
+  "Helpdesk.Links.Limit.Title": "Příliš mnoho odkazů",
+  "Helpdesk.Links.Limit.Detail": "Tiket může mít nejvýše dvacet odkazů."
 }

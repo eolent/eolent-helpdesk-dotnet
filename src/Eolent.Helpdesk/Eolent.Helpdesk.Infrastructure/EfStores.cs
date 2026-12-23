@@ -222,3 +222,26 @@ public sealed class EfMailStore(EolentDbContext context) : IMailStore
     /// <inheritdoc />
     public void Remove(BlockedSender sender) => context.Set<BlockedSender>().Remove(sender);
 }
+
+/// <summary>The link store over the application's context.</summary>
+public sealed class EfLinkStore(EolentDbContext context) : ILinkStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketLink>> GetForTicketAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TicketLink>().AsNoTracking().Where(l => l.TicketId == ticketId || l.TargetTicketId == ticketId).OrderBy(static l => l.CreatedAt).ThenBy(static l => l.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<int> CountOutgoingAsync(Guid ticketId, CancellationToken cancellationToken) => context.Set<TicketLink>().CountAsync(l => l.TicketId == ticketId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(string kind, string targetKey, CancellationToken cancellationToken) => context.Set<TicketLink>().AnyAsync(l => l.Kind == kind && l.TargetKey == targetKey, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<TicketLink?> GetAsync(Guid ticketId, Guid linkId, CancellationToken cancellationToken) => context.Set<TicketLink>().SingleOrDefaultAsync(l => l.Id == linkId && l.TicketId == ticketId, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(TicketLink link) => context.Set<TicketLink>().Add(link);
+
+    /// <inheritdoc />
+    public void Remove(TicketLink link) => context.Set<TicketLink>().Remove(link);
+}

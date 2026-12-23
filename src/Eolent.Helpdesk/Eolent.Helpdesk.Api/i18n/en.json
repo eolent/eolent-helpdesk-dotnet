@@ -14,5 +14,7 @@
   "Helpdesk.Assignee.Invalid.Title": "The assignee is not valid",
   "Helpdesk.Assignee.Invalid.Detail": "Choose an active user as the assignee.",
   "Helpdesk.Mail.Processing.Title": "Still processing",
-  "Helpdesk.Mail.Processing.Detail": "The first delivery of this message is still being processed; retry later."
+  "Helpdesk.Mail.Processing.Detail": "The first delivery of this message is still being processed; retry later.",
+  "Helpdesk.Links.Limit.Title": "Too many links",
+  "Helpdesk.Links.Limit.Detail": "A ticket can have at most twenty links."
 }
