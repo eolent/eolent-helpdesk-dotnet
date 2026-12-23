@@ -112,6 +112,9 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(static x => x.NameKey).HasMaxLength(100).IsRequired();
             e.Property(static x => x.DefaultPriority).HasMaxLength(16);
+            e.Property(static x => x.Calendar).HasMaxLength(50);
+            e.Property(static x => x.TimeZone).HasMaxLength(64);
+            e.Property(static x => x.OpeningHours).HasMaxLength(1000);
             e.HasIndex(static x => new { x.TenantId, x.NameKey }).IsUnique();
         });
         modelBuilder.Entity<TeamMember>(e =>

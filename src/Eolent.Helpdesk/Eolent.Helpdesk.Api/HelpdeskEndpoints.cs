@@ -41,7 +41,9 @@ public sealed record TicketResponse(
     DateTimeOffset? ResolutionDueAt = null,
     DateTimeOffset? FirstRespondedAt = null,
     long? FirstResponseSeconds = null,
-    long? ResolutionSeconds = null);
+    long? ResolutionSeconds = null,
+    long? FirstResponseBusinessSeconds = null,
+    long? ResolutionBusinessSeconds = null);
 
 /// <summary>The envelope of a list of tickets (spec/api-conventions.md section 5).</summary>
 public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, string? NextCursor, int? TotalCount = null);
@@ -92,7 +94,7 @@ public sealed record TimeEntryListResponse(IReadOnlyList<TimeEntryResponse> Item
 public sealed record TeamMemberResponse(Guid UserId, bool Away, DateTimeOffset AddedAt);
 
 /// <summary>A team with its members (PRD TM1).</summary>
-public sealed record TeamResponse(Guid Id, string Name, string? DefaultPriority, bool Active, string Version, DateTimeOffset CreatedAt, IReadOnlyList<TeamMemberResponse> Members);
+public sealed record TeamResponse(Guid Id, string Name, string? DefaultPriority, string? Calendar, string? TimeZone, IReadOnlyDictionary<string, string[]> OpeningHours, bool Active, string Version, DateTimeOffset CreatedAt, IReadOnlyList<TeamMemberResponse> Members);
 
 /// <summary>The teams of the tenant.</summary>
 public sealed record TeamListResponse(IReadOnlyList<TeamResponse> Items);
@@ -307,7 +309,7 @@ public static class HelpdeskEndpoints
             .Produces<TeamListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/teams", (Func<HttpContext, TeamService, Task<IResult>>)CreateTeamAsync)
             .RequirePermission("Helpdesk.Teams.Manage")
-            .EolentOperation(Module, "helpdeskTeamsCreate", Tenancy.TenantScoped, "Team", "Create a team: a name (unique, without regard to case; a taken name is refused with 409) and an optional default priority for the tickets opened for it.")
+            .EolentOperation(Module, "helpdeskTeamsCreate", Tenancy.TenantScoped, "Team", "Create a team: a name (unique, without regard to case; a taken name is refused with 409), an optional default priority for the tickets opened for it, and its business hours: a calendar (a kernel working-day calendar such as workingDays:CZ), an IANA timeZone and openingHours per weekday (mon to sun, a list of HH:mm-HH:mm).")
             .Idempotent()
             .Accepts<CreateTeam>("application/json")
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -483,7 +485,7 @@ public static class HelpdeskEndpoints
 
     private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);
 
-    private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
+    private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Calendar, v.Team.TimeZone, OpeningHours.Show(v.Team.OpeningHours), v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
 
     private static async Task<IResult> ListTeamsAsync(HttpContext context, TeamService service)
         => Results.Json(new TeamListResponse([.. (await service.ListAsync(context.RequestAborted).ConfigureAwait(false)).Select(Show)]));
@@ -562,7 +564,7 @@ public static class HelpdeskEndpoints
         return Results.NoContent();
     }
 
-    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds);
+    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds, t.FirstResponseBusinessSeconds, t.ResolutionBusinessSeconds);
 
     private static OptionResponse Show(OptionValue o) => new(o.Id, o.Kind, o.Code, OptionService.NamesOf(o), o.Position, o.Active, o.Version);
 

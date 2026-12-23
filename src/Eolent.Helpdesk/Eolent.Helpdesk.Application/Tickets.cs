@@ -149,6 +149,7 @@ public sealed class TicketService(
     ITicketStore store,
     OptionService options,
     ITeamStore teams,
+    BusinessHours businessHours,
     ServiceLevels serviceLevels,
     IPrincipalDirectory directory,
     ICallerAccessor callers,
@@ -439,6 +440,7 @@ public sealed class TicketService(
         }
 
         ApplyStatus(ticket, status);
+        await MeasureBusinessAsync(ticket, false, status == TicketStatuses.Solved || ticket.ResolutionSeconds is null, cancellationToken).ConfigureAwait(false);
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Status, cancellationToken).ConfigureAwait(false);
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -485,17 +487,55 @@ public sealed class TicketService(
     /// Records the first response (PRD DU4) when <paramref name="ticket"/> has none yet: the time of the first public message from the support side and the calendar seconds since creation. A later
     /// answer changes nothing.
     /// </summary>
-    public void NoteFirstResponse(Ticket ticket)
+    public bool NoteFirstResponse(Ticket ticket)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         if (ticket.FirstRespondedAt is not null)
         {
-            return;
+            return false;
         }
 
         var now = time.GetUtcNow();
         ticket.FirstRespondedAt = now;
         ticket.FirstResponseSeconds = Seconds(ticket.CreatedAt, now);
+        return true;
+    }
+
+    /// <summary>
+    /// Records the time of the team's opening hours for what <see cref="ApplyStatus"/> and <see cref="NoteFirstResponse"/> have just measured in calendar time (PRD DU4). A value is measured once, at its event,
+    /// with the hours the ticket's team has at that moment: <paramref name="firstResponse"/> is true when the first response was noted now, <paramref name="resolution"/> when the ticket was just solved or reopened
+    /// (a reopened ticket loses its resolution value). A later change of the team or of its hours does not recompute anything, and a team without hours at that moment leaves the value null.
+    /// </summary>
+    public async Task MeasureBusinessAsync(Ticket ticket, bool firstResponse, bool resolution, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (resolution && ticket.ResolutionSeconds is null)
+        {
+            ticket.ResolutionBusinessSeconds = null;
+            resolution = false;
+        }
+
+        if (!firstResponse && !resolution)
+        {
+            return;
+        }
+
+        var schedule = await businessHours.ForTeamAsync(ticket.TeamId, cancellationToken).ConfigureAwait(false);
+        if (schedule is null)
+        {
+            ticket.ResolutionBusinessSeconds = resolution ? null : ticket.ResolutionBusinessSeconds;
+            return;
+        }
+
+        if (firstResponse && ticket.FirstRespondedAt is { } responded)
+        {
+            ticket.FirstResponseBusinessSeconds = schedule.SecondsBetween(ticket.CreatedAt, responded);
+        }
+
+        if (resolution && ticket.SolvedAt is { } solved)
+        {
+            ticket.ResolutionBusinessSeconds = schedule.SecondsBetween(ticket.CreatedAt, solved);
+        }
     }
 
     private async Task<Team> RequireTeamAsync(Guid id, string path, CancellationToken cancellationToken)
