@@ -45,8 +45,10 @@ public sealed class BusinessHoursTests
 
         // Friday 16:00 to Monday 10:00 in Prague: one hour on each side of the weekend.
         Assert.Equal(7200, schedule.SecondsBetween(Local(12, 11, 16), Local(12, 14, 10)));
-        Assert.Equal(8 * 3600, schedule.SecondsBetween(Local(12, 7, 0), Local(12, 8, 0)));
-        Assert.Equal(0, schedule.SecondsBetween(Local(12, 12, 9), Local(12, 13, 17)));
+        // A whole Monday (7 December 00:00 to the next midnight) holds the eight open hours.
+        Assert.Equal(8 * 3600, schedule.SecondsBetween(Local(12, 7, 0), Local(12, 7, 0).AddDays(1)));
+        // Saturday and Sunday are closed.
+        Assert.Equal(0, schedule.SecondsBetween(Local(12, 12, 9), Local(12, 12, 9).AddDays(1).AddHours(8)));
         Assert.Equal(0, schedule.SecondsBetween(Local(12, 8, 12), Local(12, 8, 10)));
     }
 
