@@ -27,6 +27,9 @@ public static class HelpdeskErrors
     /// <summary>Someone else changed the same data at the same moment (PRD X3): 409, repeat the request.</summary>
     public const string Conflict = "Helpdesk.Request.Conflict";
 
+    /// <summary>A ticket already has the most links (PRD T5): 422.</summary>
+    public const string LinksLimit = "Helpdesk.Links.Limit";
+
     /// <summary>The assignee is not an active user (PRD T4): 400.</summary>
     public const string AssigneeInvalid = "Helpdesk.Assignee.Invalid";
 }

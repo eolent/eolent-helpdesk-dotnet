@@ -95,6 +95,19 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
             e.HasIndex(static x => new { x.TenantId, x.AddressKey }).IsUnique();
         });
+        modelBuilder.Entity<TicketLink>(e =>
+        {
+            e.ToTable("helpdesk_ticket_links");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Kind).HasMaxLength(32).IsRequired();
+            e.Property(static x => x.Module).HasMaxLength(64);
+            e.Property(static x => x.EntityType).HasMaxLength(128);
+            e.Property(static x => x.EntityId).HasMaxLength(200);
+            e.Property(static x => x.TargetKey).HasMaxLength(400).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.TicketId, x.Kind, x.TargetKey }).IsUnique();
+            e.HasIndex(static x => new { x.TenantId, x.TargetTicketId });
+        });
         modelBuilder.Entity<LoopGuard>(e =>
         {
             e.ToTable("helpdesk_loop_guards");

@@ -306,4 +306,23 @@ public abstract class HelpdeskDataContract
         var other = await InMailAsync(host, TenantB, async sp => await sp.GetRequiredService<EolentDbContext>().Set<TicketMessage>().CountAsync());
         Assert.Equal(1, other);
     }
+
+    [Fact]
+    [Trait("requirement", "T5")]
+    public async Task The_same_link_cannot_be_stored_twice_for_a_ticket_but_may_be_in_another_tenant()
+    {
+        await using var host = NewHost();
+        var ticket = Guid.NewGuid();
+        Task AddAsync(Guid tenant) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<TicketLink>().Add(new TicketLink { Id = Guid.NewGuid(), TicketId = ticket, Kind = LinkKinds.Record, Module = "crm", EntityType = "Deal", EntityId = "d-1", TargetKey = "crm|Deal|d-1", CreatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA);
+        await Assert.ThrowsAnyAsync<Exception>(() => AddAsync(TenantA));
+        await AddAsync(TenantB);
+    }
 }

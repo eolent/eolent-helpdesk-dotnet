@@ -135,6 +135,12 @@
       "sensitiveProperties": [
         "addressKey"
       ]
+    },
+    {
+      "name": "TicketLink",
+      "description": "A link from a ticket to another ticket or to a record of another module.",
+      "tenancy": "tenantScoped",
+      "auditing": true
     }
   ],
   "events": [
@@ -226,6 +232,11 @@
       "code": "Helpdesk.Mail.Processing",
       "status": 409,
       "description": "The first delivery of this message is still being processed; retry later."
+    },
+    {
+      "code": "Helpdesk.Links.Limit",
+      "status": 422,
+      "description": "A ticket can have at most twenty links."
     }
   ],
   "operations": [
@@ -371,6 +382,33 @@
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsLinks",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/links",
+      "description": "The links that start at a ticket (direction out) and those of other tickets that point at it (direction in): related and duplicateOf links between tickets and links to records of other modules.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TicketLink"
+    },
+    {
+      "operationId": "helpdeskTicketsLinksCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/links",
+      "description": "Link a ticket to another ticket (related or duplicateOf, with ticketId) or to a record of another module (record, with module, entityType and entityId as text). Up to twenty links start at a ticket (422 beyond that); a link that exists is refused with 409; a closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TicketLink"
+    },
+    {
+      "operationId": "helpdeskTicketsLinksDelete",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/links/{linkId}",
+      "description": "Remove a link that starts at the ticket; a closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TicketLink"
     },
     {
       "operationId": "helpdeskTicketsMessages",
