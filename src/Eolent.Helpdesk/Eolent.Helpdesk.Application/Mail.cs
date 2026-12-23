@@ -272,10 +272,7 @@ public sealed class InboundMailHandler(
         }
 
         var now = time.GetUtcNow();
-        if (await IsLoopingAsync(fromKey, now, cancellationToken).ConfigureAwait(false))
-        {
-            return;
-        }
+        var looping = await IsLoopingAsync(fromKey, now, cancellationToken).ConfigureAwait(false);
 
         var ticket = await FindTicketAsync(message, recipients, cancellationToken).ConfigureAwait(false);
 
@@ -286,6 +283,12 @@ public sealed class InboundMailHandler(
             // A stranger's mail to a closed ticket is not a follow-up of the requester's: it is a new question, handled as mail to the support address below.
             ticket = null;
             known = true;
+        }
+
+        // PRD CH4: a looping address opens no ticket (a follow-up of a closed ticket is one); an answer to a ticket that is still open arrives.
+        if (looping && (ticket is null || TicketStatuses.IsClosed(ticket.Status)))
+        {
+            return;
         }
 
         // Decided on the ticket the mail was found on, before a follow-up replaces it: a new ticket has no stored message to compare with. A mail that opens a ticket is its requester's own.

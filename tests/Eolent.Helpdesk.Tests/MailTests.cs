@@ -233,6 +233,11 @@ public sealed class MailTests
         }
 
         Assert.Equal(3, (await TicketsAsync(host)).Count);
+
+        // The counter stops new tickets only: an answer to a ticket that is still open is stored, even from a looping address.
+        await host.ReceiveAsync(Mail("<burst-answer@x>", from: "noisy@example.test", subject: "Re: Ticket 0", text: "Still here.", inReplyTo: "<burst0@x>"));
+        var noisy = (await TicketsAsync(host)).Single(static t => t.GetProperty("subject").GetString() == "Ticket 0");
+        Assert.Equal(["It smokes.", "Still here."], (await MessagesAsync(host, noisy.GetProperty("id").GetString()!)).Select(static m => m.GetProperty("body").GetString()));
         await host.ReceiveAsync(Mail("<fine@x>", from: "calm@example.test", subject: "Calm"));
         Assert.Equal(4, (await TicketsAsync(host)).Count);
         Assert.Contains((await host.OutboxAsync()), static m => m.Json.Contains("loop-blocked", StringComparison.Ordinal));
