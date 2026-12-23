@@ -19,7 +19,8 @@ namespace Eolent.Helpdesk.Application;
 /// <summary>What a client sends to answer a ticket (PRD M1).</summary>
 /// <param name="Body">The text, 1 to 100 000 characters.</param>
 /// <param name="Status">The status the ticket takes with the answer; without it a <c>new</c> or <c>open</c> ticket moves to <c>waitingForRequester</c> (PRD T2).</param>
-public sealed record AddMessage(string? Body, string? Status = null);
+/// <param name="Cc">Up to 10 addresses to copy on the e-mail of the answer (PRD CH3, ADR 0032); a colleague who answers from a copied address is part of the conversation.</param>
+public sealed record AddMessage(string? Body, string? Status = null, IReadOnlyList<string>? Cc = null);
 
 /// <summary>What a client sends to add an internal note (PRD M1): the text only; a note never changes the status.</summary>
 /// <param name="Body">The text, 1 to 100 000 characters.</param>
@@ -126,6 +127,7 @@ public sealed class MessageService(
     TicketService ticketService,
     MessageBodies bodies,
     IMessageTimeline timeline,
+    MailOut mailOut,
     ICallerAccessor callers,
     IUnitOfWork unit,
     IOutbox outbox,
@@ -154,7 +156,9 @@ public sealed class MessageService(
 
         // Without a named status the answer moves a new or open ticket to waiting for the requester; any other status stays.
         status ??= ticket.Status is TicketStatuses.New or TicketStatuses.Open ? TicketStatuses.WaitingForRequester : null;
+        var copies = MailOut.CheckCopies(request.Cc);
         var message = await NewMessageAsync(ticket, MessageVisibilities.Public, text, cancellationToken).ConfigureAwait(false);
+        await mailOut.SendAsync(ticket, message, text, copies, cancellationToken).ConfigureAwait(false);
         if (status is not null && status != ticket.Status)
         {
             ticketService.ApplyStatus(ticket, status);
