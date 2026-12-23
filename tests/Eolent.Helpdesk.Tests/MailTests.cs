@@ -148,8 +148,13 @@ public sealed class MailTests
 
         await host.ReceiveAsync(Mail("<c2@x>", subject: "Re: Printer is on fire", text: "It is back.", inReplyTo: "<c1@x>"));
 
+        // Someone else who has the token and writes to a closed ticket opens a ticket of their own.
+        var token = await TokenAsync(host, id);
+        await host.ReceiveAsync(Mail("<c3@x>", from: "other@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), subject: "Re: Printer is on fire", text: "Mine too."));
+        Assert.Equal(1, (await TicketsAsync(host)).Count(static t => t.GetProperty("requesterId").GetGuid() == HelpdeskHost.LeadOf("other@example.test")));
+
         var tickets = await TicketsAsync(host);
-        Assert.Equal(2, tickets.Count);
+        Assert.Equal(3, tickets.Count);
         var followUp = Assert.Single(tickets, static t => t.GetProperty("followUpOfId").ValueKind == JsonValueKind.String);
         Assert.Equal(id, followUp.GetProperty("followUpOfId").GetString());
         Assert.Equal("new", followUp.GetProperty("status").GetString());

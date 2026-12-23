@@ -140,6 +140,13 @@ public static partial class TicketMail
         return IsToken(token) ? token : null;
     }
 
+    /// <summary>The comparison key of the support address behind a reply address: <c>name+token@domain</c> is <c>name@domain</c>; any other address is its own key.</summary>
+    public static string BaseKey(string address)
+    {
+        var key = Key(address);
+        return TokenOfAddress(key) is { } token ? key.Replace("+" + token, string.Empty, StringComparison.Ordinal) : key;
+    }
+
     /// <summary>The reply token in a subject written as <c>[HD:token]</c>, or null.</summary>
     public static string? TokenOfSubject(string? subject)
     {
@@ -244,7 +251,8 @@ public sealed class InboundMailHandler(
 
         var fromKey = TicketMail.Key(message.From.Address);
         var recipients = message.To.Concat(message.Cc ?? []).ToList();
-        var recipientKeys = recipients.Select(static r => TicketMail.Key(r.Address)).Distinct(StringComparer.Ordinal).ToList();
+        // A reply address (name+token@domain) is the support address name@domain with the ticket's token in it, so both keys are looked up.
+        var recipientKeys = recipients.SelectMany(static r => new[] { TicketMail.Key(r.Address), TicketMail.BaseKey(r.Address) }).Distinct(StringComparer.Ordinal).ToList();
 
         // PRD CH5: a blocked sender is dropped and counted, never stored.
         if (await mail.GetBlockedAsync(fromKey, cancellationToken).ConfigureAwait(false) is { } blocked)
