@@ -415,7 +415,7 @@ public static class HelpdeskEndpoints
 
         var body = raw.Deserialize<UpdateTeam>(WebJson) ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
         var clear = raw.TryGetProperty("defaultPriority", out var dp) && dp.ValueKind == System.Text.Json.JsonValueKind.Null;
-        await service.UpdateAsync(team, body with { ClearDefaultPriority = clear }, context.RequestAborted).ConfigureAwait(false);
+        await service.UpdateAsync(team, body, clear, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(team);
         return Results.Ok(Show(await service.GetViewAsync(team.Id, context.RequestAborted).ConfigureAwait(false)));
     }
@@ -426,7 +426,7 @@ public static class HelpdeskEndpoints
         var body = await context.Request.ReadFromJsonAsync<AddTeamMemberBody>(context.RequestAborted).ConfigureAwait(false)
             ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
         var member = await service.AddMemberAsync(team, body.UserId, context.RequestAborted).ConfigureAwait(false);
-        return Results.Created($"/api/v1/helpdesk/teams/{team.Id}", Show(member));
+        return Results.Created($"/api/v1/helpdesk/teams/{team.Id}/members/{member.UserId}", Show(member));
     }
 
     private static async Task<IResult> RemoveTeamMemberAsync(string teamId, string userId, HttpContext context, TeamService service)

@@ -72,7 +72,7 @@ public interface IMailStore
     /// <summary>Which of these comparison keys are support addresses of the tenant.</summary>
     Task<IReadOnlySet<string>> FindSupportKeysAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
 
-    /// <summary>The team of the oldest of these support addresses that has one, or null (PRD CH1).</summary>
+    /// <summary>The team of the oldest of these support addresses that has one, or null (PRD CH1). The caller ignores a team that is inactive: mail then opens a ticket without a team, even when a younger address of an active team was also addressed.</summary>
     Task<Guid?> GetSupportTeamAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
 
     /// <summary>The tracked blocked sender with this key, or null.</summary>

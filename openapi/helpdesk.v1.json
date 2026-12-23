@@ -1671,10 +1671,6 @@
                       "boolean",
                       "null"
                     ]
-                  },
-                  "clearDefaultPriority": {
-                    "type": "boolean",
-                    "default": false
                   }
                 }
               }

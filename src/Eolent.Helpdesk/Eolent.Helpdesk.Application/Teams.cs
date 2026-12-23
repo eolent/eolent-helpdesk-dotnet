@@ -21,8 +21,7 @@ public sealed record CreateTeam(string? Name, string? DefaultPriority = null);
 /// <param name="Name">The new name.</param>
 /// <param name="DefaultPriority">The new default priority.</param>
 /// <param name="Active">Whether the team can be given tickets.</param>
-/// <param name="ClearDefaultPriority">Set by the endpoint when the body has <c>defaultPriority: null</c>: the team goes back to the module's default.</param>
-public sealed record UpdateTeam(string? Name, string? DefaultPriority, bool? Active, bool ClearDefaultPriority = false);
+public sealed record UpdateTeam(string? Name, string? DefaultPriority, bool? Active);
 
 /// <summary>A team with its members.</summary>
 /// <param name="Team">The team.</param>
@@ -103,7 +102,11 @@ public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory,
     }
 
     /// <summary>Changes a team and commits.</summary>
-    public async Task UpdateAsync(Team team, UpdateTeam request, CancellationToken cancellationToken)
+    /// <param name="team">The tracked team.</param>
+    /// <param name="request">The changes.</param>
+    /// <param name="clearDefaultPriority">True when the body had <c>defaultPriority: null</c>: the team goes back to the module's default.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    public async Task UpdateAsync(Team team, UpdateTeam request, bool clearDefaultPriority, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(team);
         ArgumentNullException.ThrowIfNull(request);
@@ -123,7 +126,7 @@ public sealed class TeamService(ITeamStore store, IPrincipalDirectory directory,
         {
             team.DefaultPriority = CheckPriority(request.DefaultPriority);
         }
-        else if (request.ClearDefaultPriority)
+        else if (clearDefaultPriority)
         {
             team.DefaultPriority = null;
         }
