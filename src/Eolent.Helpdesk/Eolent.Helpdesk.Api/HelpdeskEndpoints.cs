@@ -146,6 +146,15 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<MarkSpamResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/merge", (Func<string, HttpContext, TicketService, MergeService, Task<IResult>>)MergeAsync)
+            .RequirePermission("Helpdesk.Tickets.Merge")
+            .EolentOperation(Module, "helpdeskTicketsMerge", Tenancy.TenantScoped, "Ticket", "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.")
+            .Accepts<MergeTicket>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/set-status", (Func<string, HttpContext, TicketService, Task<IResult>>)SetStatusAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskTicketsSetStatus", Tenancy.TenantScoped, "Ticket", "Move a ticket between open, waitingForRequester, waitingForThirdParty and solved; new and closed are never set by hand, and a closed ticket is refused with 409.")
@@ -383,6 +392,17 @@ public static class HelpdeskEndpoints
         await service.SetStatusAsync(ticket, body.Status, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(ticket);
         return Results.Ok(Show(ticket));
+    }
+
+    private static async Task<IResult> MergeAsync(string ticketId, HttpContext context, TicketService tickets, MergeService merge)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(ticket);
+        var body = await context.Request.ReadFromJsonAsync<MergeTicket>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var survivor = await merge.MergeAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(survivor);
+        return Results.Ok(Show(survivor));
     }
 
     private static async Task<IResult> MarkSpamAsync(string ticketId, HttpContext context, TicketService tickets, SpamService spam)

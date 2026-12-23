@@ -2431,6 +2431,275 @@
         }
       }
     },
+    "/api/v1/helpdesk/tickets/{ticketId}/actions/merge": {
+      "post": {
+        "operationId": "helpdeskTicketsMerge",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.",
+        "x-eolent-permission": "Helpdesk.Tickets.Merge",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The version of the resource this change is based on, as a strong entity tag: the ETag of the resource.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "targetId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "requesterKind": {
+                      "type": "string"
+                    },
+                    "requesterId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "companyId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "priority": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "teamId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "assigneeId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "channel": {
+                      "type": "string"
+                    },
+                    "followUpOfId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "lastMessageAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "solvedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "closedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number",
+                    "subject",
+                    "requesterKind",
+                    "requesterId",
+                    "companyId",
+                    "status",
+                    "priority",
+                    "category",
+                    "teamId",
+                    "assigneeId",
+                    "channel",
+                    "followUpOfId",
+                    "lastMessageAt",
+                    "solvedAt",
+                    "closedAt",
+                    "version",
+                    "createdAt",
+                    "updatedAt"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The strong entity tag of the resource: its version in double quotes.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match the current version of the resource.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is required and missing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist or is not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/helpdesk/tickets/{ticketId}/actions/set-status": {
       "post": {
         "operationId": "helpdeskTicketsSetStatus",

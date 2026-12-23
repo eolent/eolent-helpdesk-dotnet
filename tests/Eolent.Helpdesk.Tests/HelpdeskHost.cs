@@ -139,7 +139,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<ITenantDirectory>(new Tenants());
         builder.Services.AddEolentAuthorization();
         var grants = new InMemoryGrantStore();
-        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Options", "Helpdesk.Options.Manage", "Helpdesk.Teams", "Helpdesk.Teams.Manage");
+        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Tickets.Merge", "Helpdesk.Options", "Helpdesk.Options.Manage", "Helpdesk.Teams", "Helpdesk.Teams.Manage");
         grants.Set(Bob, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read");
         grants.Set(Carol, ConformanceFixture.TenantA, false);
         grants.Set(Robot, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Create");
