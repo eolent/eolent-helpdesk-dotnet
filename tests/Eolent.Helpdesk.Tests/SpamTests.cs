@@ -107,4 +107,18 @@ public sealed class SpamTests
         var list = await HelpdeskHost.ReadAsync(await host.Client(HelpdeskHost.Ann).GetAsync("/api/v1/helpdesk/blocked-senders"));
         Assert.Equal(0, list.GetProperty("items").GetArrayLength());
     }
+
+    [Fact]
+    [Trait("requirement", "T8")]
+    public async Task A_reply_to_a_spam_ticket_opens_nothing_even_when_the_sender_is_not_blocked()
+    {
+        await using var host = await HostAsync();
+        var (id, etag) = await OpenAsync(host, Spammer, "<s4@x>");
+        var token = await host.InScopeAsync(async sp => (await Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Eolent.Helpdesk.Application.TicketService>(sp).GetRequiredAsync(Guid.Parse(id), default)).Token);
+        Assert.Equal(HttpStatusCode.OK, (await MarkAsync(host, id, etag, null)).StatusCode);
+
+        await host.ReceiveAsync(new InboundMailMessage("<s5@x>", new InboundMailAddress(Spammer), [new InboundMailAddress(Eolent.Helpdesk.Application.TicketMail.ReplyAddress(HelpdeskHost.Support, token))], "Re: Cheap pills", DateTimeOffset.UtcNow, [], null, null, null, "More.", null));
+
+        Assert.Equal(0, await OpenTicketsAsync(host));
+    }
 }

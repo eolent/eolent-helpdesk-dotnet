@@ -343,8 +343,8 @@ public static class HelpdeskEndpoints
         var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
         context.Request.CheckIfMatch(ticket);
         // The body is optional: without one the sender is not blocked.
-        var body = context.Request.ContentLength is > 0
-            ? await context.Request.ReadFromJsonAsync<MarkSpam>(context.RequestAborted).ConfigureAwait(false) ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")])
+        var body = context.Request.HasJsonContentType()
+            ? await context.Request.ReadFromJsonAsync<MarkSpam>(context.RequestAborted).ConfigureAwait(false) ?? new MarkSpam()
             : new MarkSpam();
         var result = await spam.MarkAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(ticket);

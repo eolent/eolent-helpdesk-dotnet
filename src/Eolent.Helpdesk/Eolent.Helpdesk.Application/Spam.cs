@@ -39,7 +39,6 @@ public sealed class SpamService(TicketService tickets, IMailStore mail, ICallerA
         var now = time.GetUtcNow();
         tickets.ApplyStatus(ticket, TicketStatuses.Closed);
         ticket.Spam = true;
-        ticket.ClosedAt = now;
         audit.RecordAction(Module, "Ticket", ticket.Id.ToString(), "mark-spam");
 
         var blocked = false;
