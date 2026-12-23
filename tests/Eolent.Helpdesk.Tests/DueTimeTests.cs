@@ -62,6 +62,7 @@ public sealed class DueTimeTests
 
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, id, """{"firstResponseDueAt":"tomorrow"}""")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, id, """{"firstResponseDueAt":"2030-01-01T10:00:00+02:00"}""")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, id, """{"firstResponseDueAt":"2030-01-01T10:00:00"}""")).StatusCode);
 
         var history = (await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/history"))).GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["firstResponseDue", "resolutionDue", "resolutionDue"], history.Select(static h => h.GetProperty("field").GetString()).Order().ToList());
@@ -129,7 +130,9 @@ public sealed class DueTimeTests
         var solvedAt = (await TicketAsync(ann, id)).GetProperty("solvedAt").GetDateTimeOffset();
         Assert.True((await TicketAsync(ann, id)).GetProperty("resolutionSeconds").GetInt64() >= 0);
         await SetAsync("open");
+        Assert.Equal(JsonValueKind.Null, (await TicketAsync(ann, id)).GetProperty("resolutionSeconds").ValueKind);
         await SetAsync("solved");
+        Assert.NotEqual(JsonValueKind.Null, (await TicketAsync(ann, id)).GetProperty("resolutionSeconds").ValueKind);
         Assert.True((await TicketAsync(ann, id)).GetProperty("solvedAt").GetDateTimeOffset() >= solvedAt);
     }
 
@@ -158,5 +161,31 @@ public sealed class DueTimeTests
         Assert.Equal(after.GetProperty("createdAt").GetDateTimeOffset().AddHours(2), after.GetProperty("resolutionDueAt").GetDateTimeOffset());
         var history = (await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/history"))).GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(3, history.Count(static h => h.GetProperty("source").GetString() == "serviceLevel"));
+    }
+
+    [Fact]
+    [Trait("requirement", "DU1")]
+    public async Task The_provider_has_the_last_word_in_the_same_patch_and_a_closed_ticket_is_never_overdue()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var providerTime = DateTimeOffset.UtcNow.AddDays(2);
+        host.ServiceLevel.Answer = (_, change) => change == ServiceLevelChanges.Priority ? new DueTimes(null, providerTime) : null;
+        var id = await OpenAsync(ann);
+
+        var patched = await PatchAsync(ann, id, $$"""{"priority":"high","resolutionDueAt":"{{Ago(5)}}"}""");
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+        Assert.Equal(providerTime, (await HelpdeskHost.ReadAsync(patched)).GetProperty("resolutionDueAt").GetDateTimeOffset());
+        Assert.Empty(await OverdueAsync(ann));
+
+        // A ticket that is closed (here by spam) with a due time in the past is out of the overdue list.
+        host.ServiceLevel.Answer = null;
+        var other = await OpenAsync(ann);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(ann, other, $$"""{"resolutionDueAt":"{{Ago(5)}}"}""")).StatusCode);
+        Assert.Equal(new List<string> { other }, await OverdueAsync(ann));
+        var spam = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/helpdesk/tickets/{other}/actions/mark-spam");
+        spam.Headers.TryAddWithoutValidation("If-Match", (await ann.GetAsync("/api/v1/helpdesk/tickets/" + other)).Headers.ETag!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(spam)).StatusCode);
+        Assert.Empty(await OverdueAsync(ann));
     }
 }

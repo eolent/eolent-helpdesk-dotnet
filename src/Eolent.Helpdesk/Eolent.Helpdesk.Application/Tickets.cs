@@ -414,6 +414,11 @@ public sealed class TicketService(
             // The resolution time runs to the last move to solved (PRD DU4), in calendar time.
             ticket.ResolutionSeconds = Seconds(ticket.CreatedAt, now);
         }
+        else if (status != TicketStatuses.Closed)
+        {
+            // A reopened ticket is not resolved: the value stays only for a ticket that is solved or closed.
+            ticket.ResolutionSeconds = null;
+        }
         else if (status == TicketStatuses.Closed)
         {
             ticket.ClosedAt = now;
@@ -448,7 +453,10 @@ public sealed class TicketService(
     private static long Seconds(DateTimeOffset from, DateTimeOffset to) => Math.Max(0, (long)(to - from).TotalSeconds);
 
     private static DateTimeOffset? ReadTime(string? text, string path)
-        => text is null ? null : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) && at.Offset == TimeSpan.Zero ? at : throw new EolentValidationException([ValidationItem.Invalid(path)]);
+        => text is null ? null : IsUtcText(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at.ToUniversalTime() : throw new EolentValidationException([ValidationItem.Invalid(path)]);
+
+    // The text itself must say UTC (Z or +00:00): a time without an offset would mean the server's zone, so the same request would pass on one host and fail on another.
+    private static bool IsUtcText(string text) => text.EndsWith('Z') || text.EndsWith("+00:00", StringComparison.Ordinal);
 
     private static void RefuseClosed(Ticket ticket)
     {

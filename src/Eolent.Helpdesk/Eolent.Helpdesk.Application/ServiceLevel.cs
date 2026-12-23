@@ -46,7 +46,13 @@ public interface IServiceLevel
 /// <summary>Asks the registered <see cref="IServiceLevel"/> provider, if any, and stores the due times it answers as changes with the source <c>serviceLevel</c> (PRD DU1, R4).</summary>
 public sealed class ServiceLevels(IEnumerable<IServiceLevel> providers, ITicketStore store, ICallerAccessor callers, IIdGenerator ids, TimeProvider time)
 {
-    private readonly IServiceLevel? _provider = providers.LastOrDefault();
+    private readonly IServiceLevel? _provider = One(providers);
+
+    private static IServiceLevel? One(IEnumerable<IServiceLevel> providers)
+    {
+        var all = providers.ToList();
+        return all.Count > 1 ? throw new InvalidOperationException("At most one IServiceLevel provider can be registered (PRD R4).") : all.FirstOrDefault();
+    }
 
     /// <summary>Asks the provider about <paramref name="change"/> and applies the answer to <paramref name="ticket"/>; nothing happens without a provider or for a closed ticket.</summary>
     public async Task ApplyAsync(Ticket ticket, string change, CancellationToken cancellationToken)
