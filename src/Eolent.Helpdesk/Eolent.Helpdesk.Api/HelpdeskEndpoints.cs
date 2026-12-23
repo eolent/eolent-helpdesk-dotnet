@@ -152,7 +152,7 @@ public static class HelpdeskEndpoints
             .Produces<TicketResponse>(StatusCodes.Status200OK);
         endpoints.MapPatch("/api/v1/helpdesk/tickets/{ticketId}", (Func<string, HttpContext, TicketService, Task<IResult>>)UpdateTicketAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
-            .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.")
+            .EolentOperation(Module, "helpdeskTicketsUpdate", Tenancy.TenantScoped, "Ticket", "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.")
             .Accepts<UpdateTicket>("application/merge-patch+json", "application/json")
             .RequiresIfMatch()
             .ProducesProblem(StatusCodes.Status409Conflict)

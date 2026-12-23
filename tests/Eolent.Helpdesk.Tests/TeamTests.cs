@@ -110,6 +110,10 @@ public sealed class TeamTests
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Patch, url, $$"""{"assigneeId":"{{HelpdeskHost.Bob}}"}""", "application/merge-patch+json")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(ann, HttpMethod.Patch, url, $$"""{"assigneeId":"{{HelpdeskHost.Carol}}"}""", "application/merge-patch+json")).StatusCode);
 
+        // Sending back the assignee a ticket already has is no change, even when the member has left the team since.
+        Assert.Equal(HttpStatusCode.NoContent, (await ann.DeleteAsync($"/api/v1/helpdesk/teams/{billing}/members/{HelpdeskHost.Bob}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Patch, url, $$"""{"assigneeId":"{{HelpdeskHost.Bob}}","subject":"Invoice 2"}""", "application/merge-patch+json")).StatusCode);
+
         // Moving the ticket to another team clears an assignee who is not in it, and the history says so.
         var moved = await SendAsync(ann, HttpMethod.Patch, url, $$"""{"teamId":"{{support}}"}""", "application/merge-patch+json");
         Assert.Equal(HttpStatusCode.OK, moved.StatusCode);

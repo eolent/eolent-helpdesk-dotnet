@@ -334,10 +334,10 @@ public sealed class TicketService(
             }
         }
 
-        if (team is { } owner && assignee is { } person && (patch.Has("assigneeId") || team != ticket.TeamId) && await teams.GetMemberAsync(owner, person, cancellationToken).ConfigureAwait(false) is null)
+        if (team is { } owner && assignee is { } person && (assignee != ticket.AssigneeId || team != ticket.TeamId) && await teams.GetMemberAsync(owner, person, cancellationToken).ConfigureAwait(false) is null)
         {
             // An assignee is a member of the ticket's team (PRD T4): one named by the client who is not is refused; one a change of team leaves behind is cleared.
-            if (patch.Has("assigneeId") && patch.Apply("assigneeId", null) is not null)
+            if (patch.Has("assigneeId") && assignee != ticket.AssigneeId)
             {
                 throw new EolentValidationException([new ValidationItem(HelpdeskErrors.AssigneeInvalid, "assigneeId", null, null)]);
             }

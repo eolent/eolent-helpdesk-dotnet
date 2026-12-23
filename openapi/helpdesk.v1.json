@@ -3039,7 +3039,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
+        "summary": "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
         "x-eolent-permission": "Helpdesk.Tickets.Update",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -3199,7 +3199,7 @@
         },
         "responses": {
           "200": {
-            "description": "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
+            "description": "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3427,7 +3427,7 @@
             }
           },
           "409": {
-            "description": "Change the subject, priority, category, assignee, company or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
+            "description": "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
             "content": {
               "application/problem+json": {
                 "schema": {
