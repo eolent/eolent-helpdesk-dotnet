@@ -90,6 +90,9 @@ public interface IMailStore
     /// <summary>One tracked blocked sender, or null.</summary>
     Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>The address of the sender of the first accepted inbound message of the ticket (the one who opened it by mail), or null.</summary>
+    Task<string?> GetOpenerAddressAsync(Guid ticketId, CancellationToken cancellationToken);
+
     /// <summary>The comparison key of the sender of the first accepted inbound message of the ticket (the one who opened it by mail), or null.</summary>
     Task<string?> GetOpenerKeyAsync(Guid ticketId, CancellationToken cancellationToken);
 
@@ -217,6 +220,9 @@ public static class MailActions
 
     /// <summary>A message that would open a ticket was dropped because nobody could be named its requester.</summary>
     public const string Unresolved = "unresolved";
+
+    /// <summary>A public answer was queued as an e-mail to the requester (PRD CH3).</summary>
+    public const string Send = "send";
 }
 
 /// <summary>

@@ -186,9 +186,16 @@ public sealed class EfMailStore(EolentDbContext context) : IMailStore
 
     /// <inheritdoc />
     public async Task<string?> GetOpenerKeyAsync(Guid ticketId, CancellationToken cancellationToken)
+        => (await OpenerAsync(ticketId, cancellationToken).ConfigureAwait(false))?.AddressKey;
+
+    /// <inheritdoc />
+    public async Task<string?> GetOpenerAddressAsync(Guid ticketId, CancellationToken cancellationToken)
+        => (await OpenerAsync(ticketId, cancellationToken).ConfigureAwait(false))?.Address;
+
+    private async Task<MessageParticipant?> OpenerAsync(Guid ticketId, CancellationToken cancellationToken)
         => await context.Set<MessageParticipant>().AsNoTracking().Where(static p => p.Role == ParticipantRoles.From)
-            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId && m.Direction == MessageDirections.In && !m.FromStranger), static p => p.MessageId, static m => m.Id, static (p, m) => new { p.AddressKey, m.SentAt, m.Id })
-            .OrderBy(static x => x.SentAt).ThenBy(static x => x.Id).Select(static x => x.AddressKey).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId && m.Direction == MessageDirections.In && !m.FromStranger), static p => p.MessageId, static m => m.Id, static (p, m) => new { Participant = p, m.SentAt, m.Id })
+            .OrderBy(static x => x.SentAt).ThenBy(static x => x.Id).Select(static x => x.Participant).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken)

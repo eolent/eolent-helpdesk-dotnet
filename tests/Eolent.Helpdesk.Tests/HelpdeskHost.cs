@@ -74,6 +74,42 @@ public sealed class HelpdeskHost : IAsyncDisposable
     /// <summary>The id the test directory gives to the lead of an address.</summary>
     public static Guid LeadOf(string address) => new(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(address.Trim().ToLowerInvariant())).AsSpan(0, 16));
 
+    /// <summary>The mail sender of the test host: it keeps what was queued (a rolled-back unit of work is not modelled; the module queues after its own checks).</summary>
+    public sealed class Outbox : Eolent.Kernel.Mail.IMailSender
+    {
+        private readonly List<Eolent.Kernel.Mail.MailMessage> _sent = [];
+
+        /// <summary>False models an application without the mail module: nothing is queued.</summary>
+        public bool Available { get; set; } = true;
+
+        /// <summary>What was queued, oldest first.</summary>
+        public IReadOnlyList<Eolent.Kernel.Mail.MailMessage> Sent { get { lock (_sent) { return [.. _sent]; } } }
+
+        public Task<Eolent.Kernel.Mail.MailQueueResult> QueueAsync(Eolent.Kernel.Mail.MailMessage message, CancellationToken cancellationToken)
+        {
+            message.Validate();
+            if (!Available)
+            {
+                return Task.FromResult(Eolent.Kernel.Mail.MailQueueResult.NotAvailable);
+            }
+
+            lock (_sent)
+            {
+                if (_sent.Any(m => m.Key == message.Key))
+                {
+                    return Task.FromResult(Eolent.Kernel.Mail.MailQueueResult.AlreadyQueued);
+                }
+
+                _sent.Add(message);
+            }
+
+            return Task.FromResult(Eolent.Kernel.Mail.MailQueueResult.Queued);
+        }
+    }
+
+    /// <summary>What the module queued as e-mail.</summary>
+    public Outbox Mailed { get; } = new();
+
     private sealed class Directory : IPrincipalDirectory
     {
         public Task<IReadOnlyList<Guid>> GetRoleHolderIdsAsync(string roleName, CancellationToken cancellationToken)
@@ -113,6 +149,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddEolentDataProtection(new EolentDataProtectionOptions { ApplicationName = "helpdesk-tests", KeysPath = _keys });
         builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
+        builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
         builder.Services.AddEolentListQueries();
         var database = Guid.NewGuid().ToString();
         builder.Services.AddEolentData<Context>((_, options) => options.UseInMemoryDatabase(database));

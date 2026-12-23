@@ -2778,6 +2778,16 @@
                       "null"
                     ],
                     "default": null
+                  },
+                  "cc": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": null
                   }
                 },
                 "required": [
