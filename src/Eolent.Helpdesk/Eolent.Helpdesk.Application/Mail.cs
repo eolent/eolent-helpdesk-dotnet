@@ -288,6 +288,9 @@ public sealed class InboundMailHandler(
             known = true;
         }
 
+        // Decided on the ticket the mail was found on, before a follow-up replaces it: a new ticket has no stored message to compare with. A mail that opens a ticket is its requester's own.
+        var isRequester = ticket is null || (known && await IsRequesterAsync(ticket, fromKey, cancellationToken).ConfigureAwait(false));
+
         if (ticket is null)
         {
             if (!recipientKeys.Any(supportKeys.Contains))
@@ -315,7 +318,6 @@ public sealed class InboundMailHandler(
             tickets.ApplyStatus(ticket, TicketStatuses.Open);
         }
 
-        var isRequester = known && await IsRequesterAsync(ticket, fromKey, cancellationToken).ConfigureAwait(false);
         await StoreAsync(ticket, message, messageId, known, isRequester, now, cancellationToken).ConfigureAwait(false);
     }
 

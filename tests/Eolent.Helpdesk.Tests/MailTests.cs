@@ -146,7 +146,7 @@ public sealed class MailTests
     public async Task A_message_to_a_closed_ticket_opens_a_new_ticket_that_links_back()
     {
         await using var host = await HostAsync();
-        await host.ReceiveAsync(Mail("<c1@x>"));
+        await host.ReceiveAsync(Mail("<c1@x>", cc: ["colleague@example.test"]));
         var id = Assert.Single(await TicketsAsync(host)).GetProperty("id").GetString()!;
         await host.InScopeAsync(async sp =>
         {
@@ -158,18 +158,32 @@ public sealed class MailTests
         });
 
         await host.ReceiveAsync(Mail("<c2@x>", subject: "Re: Printer is on fire", text: "It is back.", inReplyTo: "<c1@x>"));
-
-        // Someone else who has the token and writes to a closed ticket opens a ticket of their own.
+        // A copied colleague writing to the closed ticket opens a follow-up too, but is not the requester.
+        await host.ReceiveAsync(Mail("<c4@x>", from: "colleague@example.test", subject: "Re: Printer is on fire", text: "Same here.", inReplyTo: "<c1@x>"));
+        // Someone else who has the token opens a ticket of their own, not a follow-up.
         var token = await TokenAsync(host, id);
         await host.ReceiveAsync(Mail("<c3@x>", from: "other@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), subject: "Re: Printer is on fire", text: "Mine too."));
-        Assert.Equal(1, (await TicketsAsync(host)).Count(static t => t.GetProperty("requesterId").GetGuid() == HelpdeskHost.LeadOf("other@example.test")));
 
         var tickets = await TicketsAsync(host);
-        Assert.Equal(3, tickets.Count);
-        var followUp = Assert.Single(tickets, static t => t.GetProperty("followUpOfId").ValueKind == JsonValueKind.String);
-        Assert.Equal(id, followUp.GetProperty("followUpOfId").GetString());
-        Assert.Equal("new", followUp.GetProperty("status").GetString());
-        Assert.Equal("It is back.", Assert.Single(await MessagesAsync(host, followUp.GetProperty("id").GetString()!)).GetProperty("body").GetString());
+        Assert.Equal(4, tickets.Count);
+        var byText = new Dictionary<string, (JsonElement Ticket, JsonElement Message)>();
+        foreach (var ticket in tickets.Where(t => t.GetProperty("id").GetString() != id))
+        {
+            var message = Assert.Single(await MessagesAsync(host, ticket.GetProperty("id").GetString()!));
+            byText[message.GetProperty("body").GetString()!] = (ticket, message);
+        }
+
+        var (requesterTicket, requesterMessage) = byText["It is back."];
+        Assert.Equal(id, requesterTicket.GetProperty("followUpOfId").GetString());
+        Assert.Equal("new", requesterTicket.GetProperty("status").GetString());
+        Assert.Equal(HelpdeskHost.LeadOf(Stranger), requesterMessage.GetProperty("authorId").GetGuid());
+        var (colleagueTicket, colleagueMessage) = byText["Same here."];
+        Assert.Equal(id, colleagueTicket.GetProperty("followUpOfId").GetString());
+        Assert.Equal(JsonValueKind.Null, colleagueMessage.GetProperty("authorId").ValueKind);
+        var (strangerTicket, strangerMessage) = byText["Mine too."];
+        Assert.Equal(JsonValueKind.Null, strangerTicket.GetProperty("followUpOfId").ValueKind);
+        Assert.Equal(HelpdeskHost.LeadOf("other@example.test"), strangerTicket.GetProperty("requesterId").GetGuid());
+        Assert.Equal(HelpdeskHost.LeadOf("other@example.test"), strangerMessage.GetProperty("authorId").GetGuid());
         Assert.Single(await MessagesAsync(host, id));
     }
 
