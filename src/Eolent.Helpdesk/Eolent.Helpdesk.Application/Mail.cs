@@ -90,6 +90,9 @@ public interface IMailStore
     /// <summary>One tracked blocked sender, or null.</summary>
     Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>Whether this comparison key is the address of a participant of any stored message of the ticket.</summary>
+    Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken);
+
     /// <summary>Starts tracking a participant.</summary>
     void Add(MessageParticipant participant);
 
@@ -264,6 +267,16 @@ public sealed class InboundMailHandler(
         }
 
         var ticket = await FindTicketAsync(message, recipients, cancellationToken).ConfigureAwait(false);
+
+        // The token is a bearer secret and a header can be forged, so who wrote the message is checked: the sender must be the requester or someone who already took part in the ticket (a copied colleague).
+        var known = ticket is null || await IsKnownSenderAsync(ticket, fromKey, cancellationToken).ConfigureAwait(false);
+        if (ticket is not null && !known && TicketStatuses.IsClosed(ticket.Status))
+        {
+            // A stranger's mail to a closed ticket is not a follow-up of the requester's: it is a new question, handled as mail to the support address below.
+            ticket = null;
+            known = true;
+        }
+
         if (ticket is null)
         {
             if (!recipientKeys.Any(supportKeys.Contains))
@@ -281,20 +294,31 @@ public sealed class InboundMailHandler(
 
             ticket = await tickets.AddTicketAsync(requester.Kind, requester.Id, Subject(message.Subject), TicketChannels.Email, null, cancellationToken).ConfigureAwait(false);
         }
-        else if (TicketStatuses.IsClosed(ticket.Status))
+        else if (known && TicketStatuses.IsClosed(ticket.Status))
         {
             // PRD T2: a message to a closed ticket opens a new ticket that links back.
             ticket = await tickets.AddTicketAsync(ticket.RequesterKind, ticket.RequesterId, Subject(message.Subject), TicketChannels.Email, ticket.Id, cancellationToken).ConfigureAwait(false);
         }
-        else if (ticket.Status is TicketStatuses.WaitingForRequester or TicketStatuses.WaitingForThirdParty or TicketStatuses.Solved)
+        else if (known && ticket.Status is TicketStatuses.WaitingForRequester or TicketStatuses.WaitingForThirdParty or TicketStatuses.Solved)
         {
             tickets.ApplyStatus(ticket, TicketStatuses.Open);
         }
 
-        await StoreAsync(ticket, message, messageId, now, cancellationToken).ConfigureAwait(false);
+        await StoreAsync(ticket, message, messageId, known, now, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task StoreAsync(Ticket ticket, InboundMailMessage message, string messageId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> IsKnownSenderAsync(Ticket ticket, string key, CancellationToken cancellationToken)
+    {
+        if (await mail.IsParticipantAsync(ticket.Id, key, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        var address = await directory.AddressOfAsync(ticket.RequesterKind, ticket.RequesterId, cancellationToken).ConfigureAwait(false);
+        return address is not null && TicketMail.Key(address) == key;
+    }
+
+    private async Task StoreAsync(Ticket ticket, InboundMailMessage message, string messageId, bool known, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var text = message.Text is { Length: > 0 } plain ? plain : message.Html is { Length: > 0 } html ? TicketMail.TextOfHtml(html) : string.Empty;
         text = text.Trim();
@@ -310,7 +334,8 @@ public sealed class InboundMailHandler(
             Direction = MessageDirections.In,
             Visibility = MessageVisibilities.Public,
             AuthorKind = AuthorKinds.Requester,
-            AuthorId = ticket.RequesterId,
+            // A message from someone the ticket does not know is stored, but not as the requester's word.
+            AuthorId = known ? ticket.RequesterId : null,
             SentAt = now,
             MessageId = messageId,
             InReplyTo = message.InReplyTo is null ? null : Cut(message.InReplyTo),

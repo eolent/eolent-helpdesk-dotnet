@@ -108,6 +108,30 @@ public sealed class MailTests
 
     [Fact]
     [Trait("requirement", "CH2")]
+    public async Task A_message_with_a_token_from_someone_the_ticket_does_not_know_is_not_the_requesters_word()
+    {
+        await using var host = await HostAsync();
+        await host.ReceiveAsync(Mail("<s1@x>"));
+        var id = Assert.Single(await TicketsAsync(host)).GetProperty("id").GetString()!;
+        var token = await TokenAsync(host, id);
+        var ann = host.Client(HelpdeskHost.Ann);
+        Assert.Equal(HttpStatusCode.Created, (await ann.SendAsync(PostRequest($"/api/v1/helpdesk/tickets/{id}/messages", new { body = "Turn it off." }))).StatusCode);
+
+        // Someone who saw the token writes: the message is kept, but it is nobody's reply and the ticket stays as it was.
+        await host.ReceiveAsync(Mail("<s2@x>", from: "intruder@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), text: "I am the requester."));
+        Assert.Equal("waitingForRequester", (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("status").GetString());
+        var intruder = (await MessagesAsync(host, id)).Last();
+        Assert.Equal("I am the requester.", intruder.GetProperty("body").GetString());
+        Assert.Equal(JsonValueKind.Null, intruder.GetProperty("authorId").ValueKind);
+
+        // A person copied on a message of the ticket is known from then on.
+        await host.ReceiveAsync(Mail("<s3@x>", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), cc: ["colleague@example.test"]));
+        await host.ReceiveAsync(Mail("<s4@x>", from: "colleague@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, token), text: "Me too."));
+        Assert.Equal("open", (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    [Trait("requirement", "CH2")]
     public async Task A_message_to_a_closed_ticket_opens_a_new_ticket_that_links_back()
     {
         await using var host = await HostAsync();

@@ -185,6 +185,12 @@ public sealed class EfMailStore(EolentDbContext context) : IMailStore
     public Task<BlockedSender?> GetBlockedAsync(Guid id, CancellationToken cancellationToken) => context.Set<BlockedSender>().SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> IsParticipantAsync(Guid ticketId, string key, CancellationToken cancellationToken)
+        => context.Set<MessageParticipant>().AsNoTracking().Where(p => p.AddressKey == key)
+            .Join(context.Set<TicketMessage>().Where(m => m.TicketId == ticketId), static p => p.MessageId, static m => m.Id, static (p, _) => p.Id)
+            .AnyAsync(cancellationToken);
+
+    /// <inheritdoc />
     public void Add(MessageParticipant participant) => context.Set<MessageParticipant>().Add(participant);
 
     /// <inheritdoc />
