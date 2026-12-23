@@ -346,6 +346,15 @@
       "entity": "Ticket"
     },
     {
+      "operationId": "helpdeskTicketsMarkSpam",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/actions/mark-spam",
+      "description": "Mark a ticket as spam: it becomes closed and leaves the lists; with blockSender the address of the one who wrote to open it is put on the blocked senders list. A closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
       "operationId": "helpdeskTicketsSetStatus",
       "method": "POST",
       "path": "/api/v1/helpdesk/tickets/{ticketId}/actions/set-status",

@@ -294,7 +294,7 @@ public sealed class MailTests
         await host.ReceiveAsync(Mail("<h2@x>", from: "blocked4711@example.test"));
         var all = string.Concat((await host.OutboxAsync()).Select(static m => m.Type + m.Json));
         Assert.Contains("helpdesk.ticket.replied", all, StringComparison.Ordinal);
-        foreach (var secret in new[] { "4711", "stranger@", "Printer is on fire", "smokes" })
+        foreach (var secret in new[] { "Secret subject", "Secret text", "blocked4711", "stranger@", "Printer is on fire", "smokes" })
         {
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         }
