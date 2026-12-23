@@ -138,10 +138,15 @@ public sealed class MailOutTests
     [Trait("requirement", "CH3")]
     public void A_long_subject_is_cut_without_splitting_a_surrogate_pair()
     {
-        var ticket = new Eolent.Helpdesk.Domain.Ticket { Token = new string('a', 32), Subject = new string('x', 200) + string.Concat(Enumerable.Repeat("\U0001F600", 40)) };
-        var subject = MailOut.SubjectOf(ticket);
-        Assert.True(subject.Length <= 255);
-        Assert.EndsWith(TicketMail.SubjectTagOf(ticket.Token), subject, StringComparison.Ordinal);
-        Assert.All(subject.Where(char.IsHighSurrogate).Select(c => subject.IndexOf(c, StringComparison.Ordinal)), i => Assert.True(char.IsLowSurrogate(subject[i + 1])));
+        // Whatever the length of the plain start, one of these cuts lands between the two halves of an emoji.
+        var tag = TicketMail.SubjectTagOf(new string('a', 32));
+        for (var plain = 195; plain <= 215; plain++)
+        {
+            var ticket = new Eolent.Helpdesk.Domain.Ticket { Token = new string('a', 32), Subject = new string('x', plain) + string.Concat(Enumerable.Repeat("\U0001F600", 40)) };
+            var subject = MailOut.SubjectOf(ticket);
+            Assert.True(subject.Length <= 255);
+            Assert.EndsWith(tag, subject, StringComparison.Ordinal);
+            Assert.False(char.IsHighSurrogate(subject[subject.Length - tag.Length - 2]), $"split at {plain}");
+        }
     }
 }
