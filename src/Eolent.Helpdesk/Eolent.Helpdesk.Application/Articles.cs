@@ -190,7 +190,8 @@ public sealed partial class ArticleService(
     // A support user is anyone who holds one of these; a requester holds Helpdesk.Requester (PRD KB2).
     private static readonly string[] SupportPermissions = ["Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", Manage];
 
-    private static readonly JsonSerializerOptions NamesJson = new(JsonSerializerDefaults.Web);
+    // Not escaping non-ASCII keeps the stored names short (a name is at most 100 characters, so ten names fit the column).
+    private static readonly JsonSerializerOptions NamesJson = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [GeneratedRegex("^[a-z]{2,3}(-[a-z0-9]{2,8})?$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LanguageTag();
@@ -278,7 +279,12 @@ public sealed partial class ArticleService(
             throw new EolentValidationException([ValidationItem.InvalidParameter("state")]);
         }
 
-        var terms = (HelpdeskText.Clean(query.Text) ?? string.Empty).ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(MaxTerms).ToArray();
+        var terms = (HelpdeskText.Clean(query.Text) ?? string.Empty).ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length > MaxTerms)
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("q")]);
+        }
+
         var language = HelpdeskText.Clean(query.Language)?.ToLowerInvariant();
         if (language is not null && !LanguageTag().IsMatch(language))
         {
@@ -420,6 +426,11 @@ public sealed partial class ArticleService(
         }
 
         var text = await bodies.ReadAsync(article.Id, fileId, cancellationToken).ConfigureAwait(false) ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw EolentException.Of(HelpdeskErrors.ArticleNoBody, 422);
+        }
+
         var now = time.GetUtcNow();
         var by = callers.Current?.Id ?? throw EolentException.NotFound();
         var version = new ArticleVersion { Id = ids.NewId(), ArticleId = article.Id, Title = article.Title, BodyFileId = fileId, PublishedAt = now, PublishedBy = by };
@@ -624,11 +635,13 @@ public sealed partial class ArticleService(
 
         var visibilities = new List<string> { ArticleVisibilities.Public };
         var support = false;
+        var readsTickets = false;
         foreach (var permission in SupportPermissions)
         {
             if (await permissions.HasAsync(caller, permission, cancellationToken).ConfigureAwait(false))
             {
                 support = true;
+                readsTickets = permission == "Helpdesk.Tickets.Read";
                 break;
             }
         }
@@ -638,7 +651,8 @@ public sealed partial class ArticleService(
             visibilities.Add(ArticleVisibilities.SignedIn);
         }
 
-        if (support && await permissions.HasAsync(caller, "Helpdesk.Tickets.Read", cancellationToken).ConfigureAwait(false))
+        // The loop stops at the first permission, so ask for the one that opens internal articles unless that was the one found.
+        if (support && (readsTickets || await permissions.HasAsync(caller, "Helpdesk.Tickets.Read", cancellationToken).ConfigureAwait(false)))
         {
             visibilities.Add(ArticleVisibilities.Internal);
         }

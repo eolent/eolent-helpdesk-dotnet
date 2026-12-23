@@ -87,6 +87,9 @@ public sealed class ArticleTests
         var etag = (await ann.GetAsync("/api/v1/helpdesk/articles/" + withoutText)).Headers.ETag!.ToString();
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(ann, $"/api/v1/helpdesk/articles/{withoutText}/actions/publish", etag: etag)).StatusCode);
 
+        var blank = await ArticleAsync(ann, category, "Blank", "   ");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(ann, $"/api/v1/helpdesk/articles/{blank}/actions/publish", etag: (await ann.GetAsync("/api/v1/helpdesk/articles/" + blank)).Headers.ETag!.ToString())).StatusCode);
+
         await PublishAsync(ann, id);
         var published = await GetAsync(bob, "/api/v1/helpdesk/articles/" + id);
         Assert.Equal("published", published.GetProperty("state").GetString());
@@ -152,6 +155,9 @@ public sealed class ArticleTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PatchAsync(ann, "/api/v1/helpdesk/article-categories/" + category, new { visibility = "internal" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PatchAsync(ann, "/api/v1/helpdesk/article-categories/" + category, new { visibility = "signedIn", sortOrder = 3 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, "/api/v1/helpdesk/article-categories", new { names = new { en = "" } })).StatusCode);
+        // Ten long non-ASCII names still fit the column.
+        var long10 = Enumerable.Range(0, 10).ToDictionary(static i => "l" + (char)('a' + i), static _ => new string('ž', 100));
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, "/api/v1/helpdesk/article-categories", new { names = long10 })).StatusCode);
     }
 
     [Fact]
@@ -189,6 +195,7 @@ public sealed class ArticleTests
         Assert.Empty(await TitlesAsync(carol, "?q=refunds"));
         Assert.Empty(await TitlesAsync(carol, "?q=draft"));
         Assert.Equal(HttpStatusCode.BadRequest, (await carol.GetAsync("/api/v1/helpdesk/articles?language=Not%20A%20Tag")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await carol.GetAsync("/api/v1/helpdesk/articles?q=a+b+c+d+e+f+g+h+i")).StatusCode);
 
         var categories = (await GetAsync(carol, "/api/v1/helpdesk/article-categories")).GetProperty("items");
         Assert.Equal("Public", Assert.Single(categories.EnumerateArray()).GetProperty("names").GetProperty("en").GetString());
