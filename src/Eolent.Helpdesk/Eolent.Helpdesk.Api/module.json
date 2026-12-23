@@ -65,6 +65,10 @@
       "name": "Helpdesk.Teams.Manage",
       "displayName": "Manage teams, calendars and support addresses",
       "parent": "Helpdesk.Teams"
+    },
+    {
+      "name": "Helpdesk.Time.Manage",
+      "displayName": "Change other people's time entries"
     }
   ],
   "settings": [
@@ -156,6 +160,12 @@
     {
       "name": "TeamMember",
       "description": "A user who is a member of a team.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "TimeEntry",
+      "description": "Time a support user spent on a ticket.",
       "tenancy": "tenantScoped",
       "auditing": true
     }
@@ -265,6 +275,16 @@
       "code": "Helpdesk.Merge.RequesterDiffers",
       "status": 422,
       "description": "Only tickets of the same requester can be merged."
+    },
+    {
+      "code": "Helpdesk.Time.UserOnly",
+      "status": 422,
+      "description": "Time is logged by a user."
+    },
+    {
+      "code": "Helpdesk.Time.NotOwn",
+      "status": 403,
+      "description": "The entry is another person's; changing it needs Helpdesk.Time.Manage."
     }
   ],
   "operations": [
@@ -536,6 +556,60 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskTicketsTimeList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/time-entries",
+      "description": "The time logged on a ticket, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters user (a user id), from and to (days, yyyy-MM-dd, inclusive).",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTicketsTimeCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/time-entries",
+      "description": "Log time on a ticket for the caller: minutes (1 to 1440), the day (yyyy-MM-dd), an optional note of up to 500 characters and a billable flag. Only users log time (422); a closed ticket is refused with 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTimeList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/time-entries",
+      "description": "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTimeDelete",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/time-entries/{entryId}",
+      "description": "Delete an entry; its author or a holder of Helpdesk.Time.Manage may (403 otherwise); the ticket must be open (409).",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTimeGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/time-entries/{entryId}",
+      "description": "One time entry.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTimeUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/time-entries/{entryId}",
+      "description": "Change an entry; its author or a holder of Helpdesk.Time.Manage may (403 otherwise); an empty note clears the note; the ticket must be open (409).",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TimeEntry"
     }
   ],
   "localization": {

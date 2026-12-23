@@ -18,5 +18,9 @@
   "Helpdesk.Links.Limit.Title": "Too many links",
   "Helpdesk.Links.Limit.Detail": "A ticket can have at most twenty links.",
   "Helpdesk.Merge.RequesterDiffers.Title": "Different requesters",
-  "Helpdesk.Merge.RequesterDiffers.Detail": "Only tickets of the same requester can be merged."
+  "Helpdesk.Merge.RequesterDiffers.Detail": "Only tickets of the same requester can be merged.",
+  "Helpdesk.Time.UserOnly.Title": "Only users log time",
+  "Helpdesk.Time.UserOnly.Detail": "Time is logged by a user, not by an agent.",
+  "Helpdesk.Time.NotOwn.Title": "Not your entry",
+  "Helpdesk.Time.NotOwn.Detail": "The entry is another person's; changing it needs the permission to manage time entries."
 }

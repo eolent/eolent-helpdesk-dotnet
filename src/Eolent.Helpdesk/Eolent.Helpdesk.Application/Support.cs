@@ -33,6 +33,12 @@ public static class HelpdeskErrors
     /// <summary>A ticket already has the most links (PRD T5): 422.</summary>
     public const string LinksLimit = "Helpdesk.Links.Limit";
 
+    /// <summary>Time is logged by a user, not by an agent or a host (PRD TE1): 422.</summary>
+    public const string TimeUserOnly = "Helpdesk.Time.UserOnly";
+
+    /// <summary>The entry is another person's and the caller does not hold <c>Helpdesk.Time.Manage</c> (PRD TE1): 403.</summary>
+    public const string TimeNotOwn = "Helpdesk.Time.NotOwn";
+
     /// <summary>The assignee is not an active user (PRD T4): 400.</summary>
     public const string AssigneeInvalid = "Helpdesk.Assignee.Invalid";
 }
