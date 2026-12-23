@@ -198,6 +198,9 @@ public sealed class Ticket : ITenantScoped, IVersioned
     /// <summary>The ticket this one was merged into (PRD T6), or null; set only while closed.</summary>
     public Guid? MergedIntoId { get; set; }
 
+    /// <summary>The closed ticket this one follows up (PRD T2): a requester's message to a closed ticket opens a new ticket that links back; null for any other ticket.</summary>
+    public Guid? FollowUpOfId { get; set; }
+
     /// <summary>Whether the ticket was marked as spam (PRD T8).</summary>
     public bool Spam { get; set; }
 

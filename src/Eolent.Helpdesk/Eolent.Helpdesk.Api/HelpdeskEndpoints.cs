@@ -30,6 +30,7 @@ public sealed record TicketResponse(
     Guid? TeamId,
     Guid? AssigneeId,
     string Channel,
+    Guid? FollowUpOfId,
     DateTimeOffset LastMessageAt,
     DateTimeOffset? SolvedAt,
     DateTimeOffset? ClosedAt,
@@ -63,6 +64,18 @@ public sealed record OptionListResponse(IReadOnlyList<OptionResponse> Items);
 
 /// <summary>Body of <c>helpdeskOptionsUpdate</c>: every property is optional.</summary>
 public sealed record UpdateOptionBody(IReadOnlyDictionary<string, string>? Names, int? Position, bool? Active);
+
+/// <summary>A support address.</summary>
+public sealed record SupportAddressResponse(Guid Id, string Address, DateTimeOffset CreatedAt);
+
+/// <summary>The support addresses of the tenant.</summary>
+public sealed record SupportAddressListResponse(IReadOnlyList<SupportAddressResponse> Items);
+
+/// <summary>A blocked sender: the address in its comparison form, and how many of its messages were dropped.</summary>
+public sealed record BlockedSenderResponse(Guid Id, string Address, DateTimeOffset AddedAt, Guid? AddedBy, long DroppedCount);
+
+/// <summary>The blocked senders of the tenant.</summary>
+public sealed record BlockedSenderListResponse(IReadOnlyList<BlockedSenderResponse> Items);
 
 /// <summary>The operations of the module, each declared once with <c>EolentOperation</c> (run the tests with <c>EOLENT_UPDATE_MANIFESTS=1</c> to rewrite the manifest <c>operations</c>).</summary>
 public static class HelpdeskEndpoints
@@ -166,10 +179,95 @@ public static class HelpdeskEndpoints
             .RequiresIfMatch()
             .EmitsETag()
             .Produces<OptionResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/support-addresses", (Func<HttpContext, ChannelService, Task<IResult>>)ListSupportAddressesAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskSupportAddressesList", Tenancy.TenantScoped, "SupportAddress", "The addresses at which the helpdesk receives mail.")
+            .Produces<SupportAddressListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/support-addresses", (Func<HttpContext, ChannelService, Task<IResult>>)AddSupportAddressAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskSupportAddressesCreate", Tenancy.TenantScoped, "SupportAddress", "Add an address at which the helpdesk receives mail; mail to it opens tickets. An address already there is refused with 409.")
+            .Idempotent()
+            .Accepts<AddSupportAddress>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<SupportAddressResponse>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/helpdesk/support-addresses/{addressId}", (Func<string, HttpContext, ChannelService, Task<IResult>>)RemoveSupportAddressAsync)
+            .RequirePermission("Helpdesk.Teams.Manage")
+            .EolentOperation(Module, "helpdeskSupportAddressesDelete", Tenancy.TenantScoped, "SupportAddress", "Remove a support address; mail to it opens no more tickets, and answers to tickets that carry a token still arrive.")
+            .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)ListBlockedAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskBlockedSendersList", Tenancy.TenantScoped, "BlockedSender", "The senders from whom no ticket is opened.")
+            .Produces<BlockedSenderListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)BlockSenderAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskBlockedSendersCreate", Tenancy.TenantScoped, "BlockedSender", "Block a sender: mail from the address is dropped and counted, never stored. An address already blocked is refused with 409.")
+            .Idempotent()
+            .Accepts<AddBlockedSender>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<BlockedSenderResponse>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/helpdesk/blocked-senders/{senderId}", (Func<string, HttpContext, ChannelService, Task<IResult>>)UnblockSenderAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskBlockedSendersDelete", Tenancy.TenantScoped, "BlockedSender", "Lift the block of a sender.")
+            .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
 
-    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt);
+    /// <summary>
+    /// Maps <c>POST /hooks/helpdesk/mail/{registration}</c> (PRD CH1): the mail provider's inbound parse calls it, the message goes through <paramref name="adapter"/> to the neutral message and to the module's
+    /// handler. The tenant comes from the registration segment, which the application resolves with an <c>IIncomingWebhookRegistrations</c>; the call is verified with the secret setting
+    /// <c>Helpdesk.Mail.InboundSecret</c> (HTTP Basic with <paramref name="basicUser"/> when the provider cannot sign, over TLS). An application that does not receive mail does not call this.
+    /// </summary>
+    public static IEndpointConventionBuilder MapEolentHelpdeskInboundMail(this IEndpointRouteBuilder endpoints, IInboundMailAdapter adapter, string? basicUser = null)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        return EolentInboundMail.MapEolentInboundMail(endpoints, "/hooks/helpdesk/mail/{registration}", "helpdesk-inbound-mail", adapter, o =>
+        {
+            o.TenantRouteParameter = "registration";
+            o.SecretSetting = HelpdeskMailSettings.InboundSecret;
+            o.ProcessingErrorCode = "Helpdesk.Mail.Processing";
+            o.BasicUser = basicUser;
+        });
+    }
+
+    private static SupportAddressResponse Show(SupportAddress a) => new(a.Id, a.Address, a.CreatedAt);
+
+    private static BlockedSenderResponse Show(BlockedSender b) => new(b.Id, b.AddressKey, b.AddedAt, b.AddedBy, b.DroppedCount);
+
+    private static async Task<IResult> ListSupportAddressesAsync(HttpContext context, ChannelService service)
+        => Results.Json(new SupportAddressListResponse([.. (await service.ListSupportAddressesAsync(context.RequestAborted).ConfigureAwait(false)).Select(Show)]));
+
+    private static async Task<IResult> AddSupportAddressAsync(HttpContext context, ChannelService service)
+    {
+        var request = await context.Request.ReadFromJsonAsync<AddSupportAddress>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var row = await service.AddSupportAddressAsync(request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/support-addresses/{row.Id}", Show(row));
+    }
+
+    private static async Task<IResult> RemoveSupportAddressAsync(string addressId, HttpContext context, ChannelService service)
+    {
+        await service.RemoveSupportAddressAsync(ParseId(addressId), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ListBlockedAsync(HttpContext context, ChannelService service)
+        => Results.Json(new BlockedSenderListResponse([.. (await service.ListBlockedAsync(context.RequestAborted).ConfigureAwait(false)).Select(Show)]));
+
+    private static async Task<IResult> BlockSenderAsync(HttpContext context, ChannelService service)
+    {
+        var request = await context.Request.ReadFromJsonAsync<AddBlockedSender>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var row = await service.BlockAsync(request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/blocked-senders/{row.Id}", Show(row));
+    }
+
+    private static async Task<IResult> UnblockSenderAsync(string senderId, HttpContext context, ChannelService service)
+    {
+        await service.UnblockAsync(ParseId(senderId), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt);
 
     private static OptionResponse Show(OptionValue o) => new(o.Id, o.Kind, o.Code, OptionService.NamesOf(o), o.Position, o.Active, o.Version);
 

@@ -32,6 +32,7 @@ public sealed class HelpdeskModel : IModuleModel
             e.HasIndex(static x => new { x.TenantId, x.RequesterKind, x.RequesterId });
             e.HasIndex(static x => new { x.TenantId, x.CompanyId, x.Status });
             e.HasIndex(static x => new { x.TenantId, x.CreatedAt });
+            e.HasIndex(static x => new { x.TenantId, x.FollowUpOfId });
         });
         modelBuilder.Entity<TicketChange>(e =>
         {
@@ -60,7 +61,47 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.Direction).HasMaxLength(3).IsRequired();
             e.Property(static x => x.Visibility).HasMaxLength(10).IsRequired();
             e.Property(static x => x.AuthorKind).HasMaxLength(10).IsRequired();
+            e.Property(static x => x.MessageId).HasMaxLength(255);
+            e.Property(static x => x.InReplyTo).HasMaxLength(255);
             e.HasIndex(static x => new { x.TenantId, x.TicketId, x.SentAt });
+            // One mail is stored once, even when the provider delivers it twice at the same moment (PRD X2).
+            e.HasIndex(static x => new { x.TenantId, x.MessageId }).IsUnique();
+        });
+        modelBuilder.Entity<MessageParticipant>(e =>
+        {
+            e.ToTable("helpdesk_message_participants");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Role).HasMaxLength(4).IsRequired();
+            e.Property(static x => x.Address).HasMaxLength(320).IsRequired();
+            e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.MessageId });
+            e.HasIndex(static x => new { x.TenantId, x.AddressKey });
+        });
+        modelBuilder.Entity<SupportAddress>(e =>
+        {
+            e.ToTable("helpdesk_support_addresses");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Address).HasMaxLength(320).IsRequired();
+            e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.AddressKey }).IsUnique();
+        });
+        modelBuilder.Entity<BlockedSender>(e =>
+        {
+            e.ToTable("helpdesk_blocked_senders");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.AddressKey }).IsUnique();
+        });
+        modelBuilder.Entity<LoopGuard>(e =>
+        {
+            e.ToTable("helpdesk_loop_guards");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.AddressKey }).IsUnique();
         });
         modelBuilder.Entity<OptionValue>(e =>
         {

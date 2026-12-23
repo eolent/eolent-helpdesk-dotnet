@@ -30,6 +30,14 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<MessageBodies>();
         services.TryAddScoped<MessageService>();
 
+        services.TryAddScoped<IMailStore, EfMailStore>();
+        services.TryAddScoped<ChannelService>();
+        services.TryAddScoped<InboundMailHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Mail.IInboundMailHandler, InboundMailHandler>());
+
+        // The CRM adapter that finds or creates the requester of a mail replaces this one when the CRM is installed (PRD CH2).
+        services.TryAddSingleton<IRequesterDirectory, NoRequesterDirectory>();
+
         // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
         services.TryAddSingleton<IMessageTimeline, NoMessageTimeline>();
 

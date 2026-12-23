@@ -66,6 +66,9 @@ public interface ITicketStore
     /// <summary>The changes of a ticket, oldest first.</summary>
     Task<IReadOnlyList<TicketChange>> GetHistoryAsync(Guid ticketId, CancellationToken cancellationToken);
 
+    /// <summary>The tracked ticket with this reply token, or null.</summary>
+    Task<Ticket?> FindByTokenAsync(string token, CancellationToken cancellationToken);
+
     /// <summary>The tenant's counter, tracked; null before the first ticket.</summary>
     Task<TicketCounter?> GetCounterAsync(CancellationToken cancellationToken);
 
@@ -201,43 +204,7 @@ public sealed class TicketService(
             return await HelpdeskTransactions.RunAsync(unit, async token =>
         {
             // Everything that changes is rebuilt on every attempt: a repeat starts with a clean change tracker.
-            var counter = await store.GetCounterAsync(token).ConfigureAwait(false);
-            if (counter is null)
-            {
-                counter = new TicketCounter { Id = ids.NewId() };
-                store.Add(counter);
-            }
-
-            counter.LastNumber++;
-            var now = time.GetUtcNow();
-            var ticket = new Ticket
-            {
-                Id = ids.NewId(),
-                Number = counter.LastNumber,
-                Subject = subject,
-                RequesterKind = kind,
-                RequesterId = requester,
-                CompanyId = request.CompanyId,
-                Status = TicketStatuses.New,
-                Priority = priority,
-                Category = category,
-                AssigneeId = assignee,
-                Channel = channel,
-                Token = NewToken(),
-                LastMessageAt = now,
-                CreatedBy = callers.Current?.Id,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            store.Add(ticket);
-            audit.RecordAction(Module, Entity, ticket.Id.ToString(), "create");
-            outbox.Publish(HelpdeskEvents.TicketCreated, new TicketCreatedEventData(ticket.Id, ticket.Channel, ticket.TeamId, ticket.Priority, ticket.Category), ticket.Id.ToString());
-            if (assignee is not null)
-            {
-                store.Add(Change(ticket, TicketFields.Assignee, null, assignee.Value.ToString()));
-                outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
-            }
-
+            var ticket = await AddTicketAsync(kind, requester, subject, channel, null, token, priority, category, request.CompanyId, assignee).ConfigureAwait(false);
             await unit.CommitAsync(token).ConfigureAwait(false);
             return ticket;
         }, cancellationToken).ConfigureAwait(false);
@@ -248,6 +215,69 @@ public sealed class TicketService(
             throw EolentException.Of(HelpdeskErrors.Conflict, 409);
         }
     }
+
+    /// <summary>
+    /// Opens a ticket in the caller's unit of work, without committing: takes the next number of the tenant, adds the ticket, its audit entry and its <c>created</c> event (and the assignee's change). The caller
+    /// commits, and repeats the whole unit when a unique index rejects the number or the token (PRD X3). It checks nothing: the requester, the lists and the assignee are the caller's to check.
+    /// </summary>
+    public async Task<Ticket> AddTicketAsync(
+        string requesterKind,
+        Guid requesterId,
+        string subject,
+        string channel,
+        Guid? followUpOf,
+        CancellationToken cancellationToken,
+        string? priority = null,
+        string? category = null,
+        Guid? companyId = null,
+        Guid? assignee = null)
+    {
+        ArgumentNullException.ThrowIfNull(requesterKind);
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(channel);
+        var counter = await store.GetCounterAsync(cancellationToken).ConfigureAwait(false);
+        if (counter is null)
+        {
+            counter = new TicketCounter { Id = ids.NewId() };
+            store.Add(counter);
+        }
+
+        counter.LastNumber++;
+        var now = time.GetUtcNow();
+        var ticket = new Ticket
+        {
+            Id = ids.NewId(),
+            Number = counter.LastNumber,
+            Subject = subject,
+            RequesterKind = requesterKind,
+            RequesterId = requesterId,
+            CompanyId = companyId,
+            Status = TicketStatuses.New,
+            Priority = priority ?? TicketPriorities.Normal,
+            Category = category,
+            AssigneeId = assignee,
+            Channel = channel,
+            FollowUpOfId = followUpOf,
+            Token = NewToken(),
+            LastMessageAt = now,
+            CreatedBy = callers.Current?.Id,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        store.Add(ticket);
+        audit.RecordAction(Module, Entity, ticket.Id.ToString(), "create");
+        outbox.Publish(HelpdeskEvents.TicketCreated, new TicketCreatedEventData(ticket.Id, ticket.Channel, ticket.TeamId, ticket.Priority, ticket.Category), ticket.Id.ToString());
+        if (assignee is not null)
+        {
+            store.Add(Change(ticket, TicketFields.Assignee, null, assignee.Value.ToString()));
+            outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
+        }
+
+        return ticket;
+    }
+
+    /// <summary>One tracked ticket, or null.</summary>
+    public Task<Ticket?> FindAsync(Guid id, CancellationToken cancellationToken) => store.GetAsync(id, cancellationToken);
 
     /// <summary>One ticket, or a not found error.</summary>
     public async Task<Ticket> GetRequiredAsync(Guid id, CancellationToken cancellationToken)

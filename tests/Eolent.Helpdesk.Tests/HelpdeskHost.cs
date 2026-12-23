@@ -36,6 +36,11 @@ public sealed class HelpdeskHost : IAsyncDisposable
     public static readonly Guid Ghost = Guid.Parse("9d000000-0000-4000-8000-00000000000d");
     public static readonly Guid Robot = Guid.Parse("f0000000-0000-4000-8000-000000000006");
 
+    public const string InboundUser = "sender";
+    public const string InboundSecret = "inbound-secret-for-tests";
+    public const string Support = "support@helpdesk.example.test";
+
+    private readonly string _keys = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "helpdesk-test-keys-" + Guid.NewGuid().ToString("N"));
     private readonly string _files = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "helpdesk-test-files-" + Guid.NewGuid().ToString("N"));
     private readonly WebApplication _app;
     private readonly TestTokenIssuer _issuer = new();
@@ -50,6 +55,24 @@ public sealed class HelpdeskHost : IAsyncDisposable
 
         public Task<TenantInfo?> FindBySlugAsync(string slug, CancellationToken cancellationToken) => Task.FromResult<TenantInfo?>(null);
     }
+
+    private sealed class Registrations : IIncomingWebhookRegistrations
+    {
+        public Task<Guid?> FindTenantAsync(string endpoint, string segment, CancellationToken cancellationToken)
+            => Task.FromResult<Guid?>(segment == "alpha" ? ConformanceFixture.TenantA : null);
+    }
+
+    /// <summary>The requester of an address is a lead with an id taken from the address; an address that starts with <c>nobody</c> is unknown (the default directory knows nobody).</summary>
+    private sealed class Requesters : Eolent.Helpdesk.Application.IRequesterDirectory
+    {
+        public Task<Eolent.Helpdesk.Application.RequesterRef?> FindOrCreateAsync(string address, string? name, CancellationToken cancellationToken)
+            => Task.FromResult(address.StartsWith("nobody", StringComparison.OrdinalIgnoreCase) ? null : new Eolent.Helpdesk.Application.RequesterRef("lead", LeadOf(address)));
+
+        public Task<string?> AddressOfAsync(string kind, Guid id, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    }
+
+    /// <summary>The id the test directory gives to the lead of an address.</summary>
+    public static Guid LeadOf(string address) => new(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(address.Trim().ToLowerInvariant())).AsSpan(0, 16));
 
     private sealed class Directory : IPrincipalDirectory
     {
@@ -80,13 +103,16 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<ITenantDirectory>(new Tenants());
         builder.Services.AddEolentAuthorization();
         var grants = new InMemoryGrantStore();
-        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Options", "Helpdesk.Options.Manage");
+        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Options", "Helpdesk.Options.Manage", "Helpdesk.Teams", "Helpdesk.Teams.Manage");
         grants.Set(Bob, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read");
         grants.Set(Carol, ConformanceFixture.TenantA, false);
         grants.Set(Robot, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Create");
         builder.Services.AddSingleton<IGrantStore>(grants);
         builder.Services.AddSingleton<IFeatureOverrideStore, InMemoryFeatureOverrideStore>();
         builder.Services.AddEolentSettings();
+        builder.Services.AddEolentDataProtection(new EolentDataProtectionOptions { ApplicationName = "helpdesk-tests", KeysPath = _keys });
+        builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
         builder.Services.AddEolentListQueries();
         var database = Guid.NewGuid().ToString();
         builder.Services.AddEolentData<Context>((_, options) => options.UseInMemoryDatabase(database));
@@ -103,6 +129,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         _app.UseEolentTenancy();
         _app.UseEolentAuthorization();
         _app.MapEolentHelpdesk();
+        _app.MapEolentHelpdeskInboundMail(new NeutralInboundMailAdapter(), InboundUser);
         // Only the operations of this module are described: the other modules are hosted for their services, not their endpoints.
         _app.MapEolentOpenApi(options =>
         {
@@ -119,6 +146,28 @@ public sealed class HelpdeskHost : IAsyncDisposable
         await using var scope = _app.Services.CreateAsyncScope();
         return await work(scope.ServiceProvider);
     }
+
+    /// <summary>A client with no credentials: the mail provider's.</summary>
+    public HttpClient Anonymous() => _app.GetTestClient();
+
+    /// <summary>Sets the inbound endpoint's secret for the tenant, as an administrator would.</summary>
+    public Task SetInboundSecretAsync() => InScopeAsync(async sp =>
+    {
+        await sp.GetRequiredService<Eolent.Kernel.Settings.ISettings>().SetAsync(Eolent.Helpdesk.Application.HelpdeskMailSettings.InboundSecret, Eolent.Kernel.Settings.SettingLevel.Tenant, InboundSecret, new Eolent.Kernel.Settings.SettingContext(ConformanceFixture.TenantA));
+        return 0;
+    });
+
+    /// <summary>Hands a message to the module's handler and commits, as the incoming-webhook helper does.</summary>
+    public Task ReceiveAsync(Eolent.Kernel.Mail.InboundMailMessage message) => InScopeAsync(async sp =>
+    {
+        foreach (var handler in sp.GetServices<Eolent.Kernel.Mail.IInboundMailHandler>())
+        {
+            await handler.HandleAsync(message, CancellationToken.None);
+        }
+
+        await sp.GetRequiredService<Eolent.Kernel.Persistence.IUnitOfWork>().CommitAsync(CancellationToken.None);
+        return 0;
+    });
 
     /// <summary>Every message the outbox holds (events and audit entries) as JSON text.</summary>
     public Task<IReadOnlyList<(string Type, string Json)>> OutboxAsync() => InScopeAsync(async sp =>
@@ -149,6 +198,11 @@ public sealed class HelpdeskHost : IAsyncDisposable
     {
         await _app.DisposeAsync();
         _issuer.Dispose();
+        if (System.IO.Directory.Exists(_keys))
+        {
+            System.IO.Directory.Delete(_keys, recursive: true);
+        }
+
         if (System.IO.Directory.Exists(_files))
         {
             System.IO.Directory.Delete(_files, recursive: true);
