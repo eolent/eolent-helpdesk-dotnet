@@ -237,6 +237,7 @@ public sealed class InboundMailHandler(
     IMailStore mail,
     IMessageStore messages,
     TicketService tickets,
+    ServiceLevels serviceLevels,
     MessageBodies bodies,
     IMessageTimeline timeline,
     IRequesterDirectory directory,
@@ -414,6 +415,7 @@ public sealed class InboundMailHandler(
         ticket.LastMessageAt = now;
         ticket.UpdatedAt = now;
         row.CrmActivityId = await timeline.LogAsync(ticket, row, cancellationToken).ConfigureAwait(false);
+        await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
         audit.RecordAction(Module, "TicketMessage", row.Id.ToString(), MailActions.Receive);
         outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, row.Id, row.Direction, row.AuthorKind), ticket.Id.ToString());
     }

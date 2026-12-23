@@ -27,7 +27,8 @@ public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
 /// <param name="Priority">One priority, or null.</param>
 /// <param name="Category">One category code, or null.</param>
 /// <param name="RequesterId">One requester, or null.</param>
-public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId);
+/// <param name="OverdueAt">When set, only the tickets that are overdue at this moment: not solved or closed, and past a due time that is not met (PRD DU3).</param>
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null);
 
 /// <summary>A page of tickets, newest first.</summary>
 public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
@@ -49,7 +50,9 @@ public sealed record CreateTicket(string? RequesterKind, Guid? RequesterId, stri
 /// <param name="Category">A code of the tenant's list of categories; null clears it.</param>
 /// <param name="AssigneeId">An active user; null clears it.</param>
 /// <param name="CompanyId">A Parties company; null clears it.</param>
-public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId);
+/// <param name="FirstResponseDueAt">When the first response is due (an ISO 8601 time); null clears it (PRD DU1).</param>
+/// <param name="ResolutionDueAt">When the resolution is due; null clears it.</param>
+public sealed record UpdateTicket(string? Subject, string? Priority, string? Category, Guid? AssigneeId, Guid? CompanyId, DateTimeOffset? FirstResponseDueAt = null, DateTimeOffset? ResolutionDueAt = null);
 
 /// <summary>The persistence the ticket use cases need.</summary>
 public interface ITicketStore
@@ -142,6 +145,7 @@ public static class HelpdeskEvents
 public sealed class TicketService(
     ITicketStore store,
     OptionService options,
+    ServiceLevels serviceLevels,
     IPrincipalDirectory directory,
     ICallerAccessor callers,
     IUnitOfWork unit,
@@ -151,7 +155,7 @@ public sealed class TicketService(
     TimeProvider time) : IHelpdesk
 {
     /// <summary>The names a ticket patch may carry.</summary>
-    public static IReadOnlyList<string> PatchNames { get; } = ["subject", "priority", "category", "assigneeId", "companyId"];
+    public static IReadOnlyList<string> PatchNames { get; } = ["subject", "priority", "category", "assigneeId", "companyId", "firstResponseDueAt", "resolutionDueAt"];
 
     private const string Module = "helpdesk";
     private const string Entity = "Ticket";
@@ -276,6 +280,7 @@ public sealed class TicketService(
             outbox.Publish(HelpdeskEvents.TicketAssigned, new TicketAssignedEventData(ticket.Id, ticket.TeamId, assignee), ticket.Id.ToString());
         }
 
+        await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Created, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
 
@@ -308,6 +313,8 @@ public sealed class TicketService(
             : ticket.Category;
         var assignee = patch.Has("assigneeId") ? await ReadAssigneeAsync(patch.Apply("assigneeId", null), cancellationToken).ConfigureAwait(false) : ticket.AssigneeId;
         var company = patch.Has("companyId") ? ReadId(patch.Apply("companyId", null), "companyId") : ticket.CompanyId;
+        var firstDue = patch.Has("firstResponseDueAt") ? ReadTime(patch.Apply("firstResponseDueAt", null), "firstResponseDueAt") : ticket.FirstResponseDueAt;
+        var resolutionDue = patch.Has("resolutionDueAt") ? ReadTime(patch.Apply("resolutionDueAt", null), "resolutionDueAt") : ticket.ResolutionDueAt;
 
         var changes = new List<TicketChange>();
         if (priority != ticket.Priority)
@@ -332,6 +339,19 @@ public sealed class TicketService(
             changes.Add(Change(ticket, TicketFields.Company, ticket.CompanyId?.ToString(), company?.ToString()));
         }
 
+        if (firstDue != ticket.FirstResponseDueAt)
+        {
+            changes.Add(Change(ticket, TicketFields.FirstResponseDue, ticket.FirstResponseDueAt is { } f ? MergePatch.Stamp(f) : null, firstDue is { } f2 ? MergePatch.Stamp(f2) : null));
+        }
+
+        if (resolutionDue != ticket.ResolutionDueAt)
+        {
+            changes.Add(Change(ticket, TicketFields.ResolutionDue, ticket.ResolutionDueAt is { } r ? MergePatch.Stamp(r) : null, resolutionDue is { } r2 ? MergePatch.Stamp(r2) : null));
+        }
+
+        var priorityChanged = priority != ticket.Priority;
+        ticket.FirstResponseDueAt = firstDue;
+        ticket.ResolutionDueAt = resolutionDue;
         ticket.Subject = subject;
         ticket.Priority = priority;
         ticket.Category = category;
@@ -341,6 +361,12 @@ public sealed class TicketService(
         foreach (var change in changes)
         {
             store.Add(change);
+        }
+
+        if (priorityChanged)
+        {
+            // The provider answers after a change of priority; a due time the client set in the same patch is then the provider's to keep or move (the last to set wins, PRD DU1).
+            await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Priority, cancellationToken).ConfigureAwait(false);
         }
 
         audit.RecordAction(Module, Entity, ticket.Id.ToString(), "update");
@@ -365,6 +391,7 @@ public sealed class TicketService(
         }
 
         ApplyStatus(ticket, status);
+        await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Status, cancellationToken).ConfigureAwait(false);
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -383,6 +410,14 @@ public sealed class TicketService(
         if (status == TicketStatuses.Solved)
         {
             ticket.SolvedAt = now;
+
+            // The resolution time runs to the last move to solved (PRD DU4), in calendar time.
+            ticket.ResolutionSeconds = Seconds(ticket.CreatedAt, now);
+        }
+        else if (status != TicketStatuses.Closed)
+        {
+            // A reopened ticket is not resolved: the value stays only for a ticket that is solved or closed.
+            ticket.ResolutionSeconds = null;
         }
         else if (status == TicketStatuses.Closed)
         {
@@ -397,6 +432,31 @@ public sealed class TicketService(
             outbox.Publish(HelpdeskEvents.TicketSolved, new TicketEventData(ticket.Id), ticket.Id.ToString());
         }
     }
+
+    /// <summary>
+    /// Records the first response (PRD DU4) when <paramref name="ticket"/> has none yet: the time of the first public message from the support side and the calendar seconds since creation. A later
+    /// answer changes nothing.
+    /// </summary>
+    public void NoteFirstResponse(Ticket ticket)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (ticket.FirstRespondedAt is not null)
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        ticket.FirstRespondedAt = now;
+        ticket.FirstResponseSeconds = Seconds(ticket.CreatedAt, now);
+    }
+
+    private static long Seconds(DateTimeOffset from, DateTimeOffset to) => Math.Max(0, (long)(to - from).TotalSeconds);
+
+    private static DateTimeOffset? ReadTime(string? text, string path)
+        => text is null ? null : IsUtcText(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at.ToUniversalTime() : throw new EolentValidationException([ValidationItem.Invalid(path)]);
+
+    // The text itself must say UTC (Z or +00:00): a time without an offset would mean the server's zone, so the same request would pass on one host and fail on another.
+    private static bool IsUtcText(string text) => text.EndsWith('Z') || text.EndsWith("+00:00", StringComparison.Ordinal);
 
     private static void RefuseClosed(Ticket ticket)
     {

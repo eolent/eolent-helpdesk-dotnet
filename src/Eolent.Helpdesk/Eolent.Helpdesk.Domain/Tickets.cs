@@ -119,6 +119,12 @@ public static class TicketFields
 
     /// <summary>The requester (a lead that became a person, PRD T9).</summary>
     public const string Requester = "requester";
+
+    /// <summary>When the first response is due (PRD DU1).</summary>
+    public const string FirstResponseDue = "firstResponseDue";
+
+    /// <summary>When the resolution is due (PRD DU1).</summary>
+    public const string ResolutionDue = "resolutionDue";
 }
 
 /// <summary>Where a change came from (ERD TicketChange.source).</summary>
@@ -194,6 +200,21 @@ public sealed class Ticket : ITenantScoped, IVersioned
 
     /// <summary>When the ticket was closed; set exactly while the status is <c>closed</c>.</summary>
     public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>When the first response is due, or null (PRD DU1).</summary>
+    public DateTimeOffset? FirstResponseDueAt { get; set; }
+
+    /// <summary>When the resolution is due, or null (PRD DU1).</summary>
+    public DateTimeOffset? ResolutionDueAt { get; set; }
+
+    /// <summary>When the first public message from the support side was sent (PRD DU4), or null.</summary>
+    public DateTimeOffset? FirstRespondedAt { get; set; }
+
+    /// <summary>Seconds of calendar time from creation to the first response (PRD DU4), or null. Business hours arrive with the teams' calendars.</summary>
+    public long? FirstResponseSeconds { get; set; }
+
+    /// <summary>Seconds of calendar time from creation to the last move to <c>solved</c> (PRD DU4), or null.</summary>
+    public long? ResolutionSeconds { get; set; }
 
     /// <summary>The ticket this one was merged into (PRD T6), or null; set only while closed.</summary>
     public Guid? MergedIntoId { get; set; }

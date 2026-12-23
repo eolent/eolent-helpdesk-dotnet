@@ -107,6 +107,25 @@ public sealed class HelpdeskHost : IAsyncDisposable
         }
     }
 
+    /// <summary>A service-level provider for the tests: it answers with what <see cref="Answer"/> returns, and remembers what it was asked.</summary>
+    public sealed class Level : Eolent.Helpdesk.Application.IServiceLevel
+    {
+        /// <summary>What to answer, or null for nothing.</summary>
+        public Func<Eolent.Helpdesk.Domain.Ticket, string, Eolent.Helpdesk.Application.DueTimes?>? Answer { get; set; }
+
+        /// <summary>The changes the provider was asked about, in order.</summary>
+        public List<string> Asked { get; } = [];
+
+        public Task<Eolent.Helpdesk.Application.DueTimes?> EvaluateAsync(Eolent.Helpdesk.Domain.Ticket ticket, string change, CancellationToken cancellationToken)
+        {
+            Asked.Add(change);
+            return Task.FromResult(Answer?.Invoke(ticket, change));
+        }
+    }
+
+    /// <summary>The provider registered in the host.</summary>
+    public Level ServiceLevel { get; } = new();
+
     /// <summary>What the module queued as e-mail.</summary>
     public Outbox Mailed { get; } = new();
 
@@ -150,6 +169,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
         builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.IServiceLevel>(ServiceLevel);
         builder.Services.AddEolentListQueries();
         var database = Guid.NewGuid().ToString();
         builder.Services.AddEolentData<Context>((_, options) => options.UseInMemoryDatabase(database));
