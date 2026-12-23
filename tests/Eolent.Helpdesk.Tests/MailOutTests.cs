@@ -117,4 +117,31 @@ public sealed class MailOutTests
         Assert.Equal(2, host.Mailed.Sent.Select(static m => m.Key).Distinct().Count());
         Assert.DoesNotContain(await host.OutboxAsync(), static m => m.Json.Contains(Requester, StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    [Trait("requirement", "M5")]
+    public async Task Without_a_mail_module_the_answer_is_stored_and_no_participant_or_audit_word_for_a_mail_is_written()
+    {
+        await using var host = await HostAsync();
+        host.Mailed.Available = false;
+        var (id, _) = await OpenAsync(host);
+
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(host, $"/api/v1/helpdesk/tickets/{id}/messages", new { body = "Answer." })).StatusCode);
+
+        Assert.Empty(host.Mailed.Sent);
+        var participants = await host.InScopeAsync(async sp => (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(sp.GetRequiredService<Eolent.Kernel.Data.EolentDbContext>().Set<Eolent.Helpdesk.Domain.MessageParticipant>())).Count);
+        Assert.Equal(2, participants);
+        Assert.DoesNotContain(await host.OutboxAsync(), static m => m.Json.Contains(MailActions.Send, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("requirement", "CH3")]
+    public void A_long_subject_is_cut_without_splitting_a_surrogate_pair()
+    {
+        var ticket = new Eolent.Helpdesk.Domain.Ticket { Token = new string('a', 32), Subject = new string('x', 200) + string.Concat(Enumerable.Repeat("\U0001F600", 40)) };
+        var subject = MailOut.SubjectOf(ticket);
+        Assert.True(subject.Length <= 255);
+        Assert.EndsWith(TicketMail.SubjectTagOf(ticket.Token), subject, StringComparison.Ordinal);
+        Assert.All(subject.Where(char.IsHighSurrogate).Select(c => subject.IndexOf(c, StringComparison.Ordinal)), i => Assert.True(char.IsLowSurrogate(subject[i + 1])));
+    }
 }

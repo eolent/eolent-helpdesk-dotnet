@@ -84,12 +84,20 @@ public sealed class MailOut(IMailStore mail, IRequesterDirectory directory, IMai
         return true;
     }
 
-    private static string SubjectOf(Ticket ticket)
+    /// <summary>The subject of the mail for a ticket: <c>Re: subject [HD:token]</c>, at most 255 characters.</summary>
+    public static string SubjectOf(Ticket ticket)
     {
         var tag = " " + TicketMail.SubjectTagOf(ticket.Token);
         var subject = string.Join(' ', ticket.Subject.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
         var head = subject.StartsWith("re:", StringComparison.OrdinalIgnoreCase) ? subject : "Re: " + subject;
-        return (head.Length > MaxSubject - tag.Length ? head[..(MaxSubject - tag.Length)] : head) + tag;
+        var room = MaxSubject - tag.Length;
+        if (head.Length > room)
+        {
+            // Never cut between the two halves of a surrogate pair: the header would not be valid text.
+            head = head[..(char.IsHighSurrogate(head[room - 1]) ? room - 1 : room)];
+        }
+
+        return head + tag;
     }
 
     private void Add(Guid messageId, string role, string address)

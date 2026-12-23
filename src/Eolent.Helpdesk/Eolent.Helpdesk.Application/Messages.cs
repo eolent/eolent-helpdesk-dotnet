@@ -158,7 +158,8 @@ public sealed class MessageService(
         status ??= ticket.Status is TicketStatuses.New or TicketStatuses.Open ? TicketStatuses.WaitingForRequester : null;
         var copies = MailOut.CheckCopies(request.Cc);
         var message = await NewMessageAsync(ticket, MessageVisibilities.Public, text, cancellationToken).ConfigureAwait(false);
-        await mailOut.SendAsync(ticket, message, text, copies, cancellationToken).ConfigureAwait(false);
+        // The answer is stored whether or not it can be e-mailed (no address, own support desk, no mail module): it is always shown in the ticket (PRD M5).
+        _ = await mailOut.SendAsync(ticket, message, text, copies, cancellationToken).ConfigureAwait(false);
         if (status is not null && status != ticket.Status)
         {
             ticketService.ApplyStatus(ticket, status);

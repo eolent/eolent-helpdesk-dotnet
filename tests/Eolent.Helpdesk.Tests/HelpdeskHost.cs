@@ -79,12 +79,20 @@ public sealed class HelpdeskHost : IAsyncDisposable
     {
         private readonly List<Eolent.Kernel.Mail.MailMessage> _sent = [];
 
+        /// <summary>False models an application without the mail module: nothing is queued.</summary>
+        public bool Available { get; set; } = true;
+
         /// <summary>What was queued, oldest first.</summary>
         public IReadOnlyList<Eolent.Kernel.Mail.MailMessage> Sent { get { lock (_sent) { return [.. _sent]; } } }
 
         public Task<Eolent.Kernel.Mail.MailQueueResult> QueueAsync(Eolent.Kernel.Mail.MailMessage message, CancellationToken cancellationToken)
         {
             message.Validate();
+            if (!Available)
+            {
+                return Task.FromResult(Eolent.Kernel.Mail.MailQueueResult.NotAvailable);
+            }
+
             lock (_sent)
             {
                 if (_sent.Any(m => m.Key == message.Key))
