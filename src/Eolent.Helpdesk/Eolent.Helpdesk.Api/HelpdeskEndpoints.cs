@@ -84,6 +84,24 @@ public sealed record UpdateOptionBody(IReadOnlyDictionary<string, string>? Names
 /// <summary>A support address.</summary>
 public sealed record SupportAddressResponse(Guid Id, string Address, DateTimeOffset CreatedAt, Guid? TeamId = null);
 
+/// <summary>A category of the knowledge base (PRD KB1).</summary>
+public sealed record ArticleCategoryResponse(Guid Id, IReadOnlyDictionary<string, string> Names, int SortOrder, string Visibility, string Version, DateTimeOffset CreatedAt);
+
+/// <summary>The categories the caller may see, by place.</summary>
+public sealed record ArticleCategoryListResponse(IReadOnlyList<ArticleCategoryResponse> Items);
+
+/// <summary>An article as the caller sees it; <c>body</c> is absent in a list (PRD KB1, KB2).</summary>
+public sealed record ArticleResponse(Guid Id, Guid CategoryId, string Slug, string Language, string Visibility, string State, string Title, string? Body, DateTimeOffset? PublishedAt, Guid? PublishedBy, bool HasDraftChanges, string Version, DateTimeOffset CreatedAt);
+
+/// <summary>The articles that match, at most 100.</summary>
+public sealed record ArticleListResponse(IReadOnlyList<ArticleResponse> Items);
+
+/// <summary>A published version of an article; the text is only in the single version.</summary>
+public sealed record ArticleVersionResponse(Guid Id, string Title, string? Body, DateTimeOffset PublishedAt, Guid PublishedBy);
+
+/// <summary>The versions of an article, newest first.</summary>
+public sealed record ArticleVersionListResponse(IReadOnlyList<ArticleVersionResponse> Items);
+
 /// <summary>A time entry (PRD TE1).</summary>
 public sealed record TimeEntryResponse(Guid Id, Guid TicketId, Guid UserId, int Minutes, string WorkDate, string? Note, bool Billable, string Version, DateTimeOffset CreatedAt);
 
@@ -290,6 +308,84 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsLinks", Tenancy.TenantScoped, "TicketLink", "The links that start at a ticket (direction out) and those of other tickets that point at it (direction in): related and duplicateOf links between tickets and links to records of other modules.")
             .Produces<LinkListResponse>(StatusCodes.Status200OK);
+
+        endpoints.MapGet("/api/v1/helpdesk/article-categories", (Func<HttpContext, ArticleService, Task<IResult>>)ListArticleCategoriesAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticleCategoriesList", Tenancy.TenantScoped, "ArticleCategory", "The knowledge base categories the caller may see, by place: a manager sees all, a reader those whose visibility they may read (public for everyone, signedIn for requesters and support users, internal for readers of tickets).")
+            .Produces<ArticleCategoryListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/article-categories", (Func<HttpContext, ArticleService, Task<IResult>>)CreateArticleCategoryAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticleCategoriesCreate", Tenancy.TenantScoped, "ArticleCategory", "Make a category: its names per language (one to ten), a place and the most open visibility its articles may have (public by default).")
+            .Idempotent()
+            .Accepts<CreateArticleCategory>("application/json")
+            .EmitsETag()
+            .Produces<ArticleCategoryResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/article-categories/{categoryId}", (Func<string, HttpContext, ArticleService, Task<IResult>>)GetArticleCategoryAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticleCategoriesGet", Tenancy.TenantScoped, "ArticleCategory", "One category; 404 for one the caller may not see.")
+            .EmitsETag()
+            .Produces<ArticleCategoryResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/article-categories/{categoryId}", (Func<string, HttpContext, ArticleService, Task<IResult>>)UpdateArticleCategoryAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticleCategoriesUpdate", Tenancy.TenantScoped, "ArticleCategory", "Change the names, the place or the visibility of a category; the visibility cannot become less open than an article of the category already is (422).")
+            .Accepts<UpdateArticleCategory>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<ArticleCategoryResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/articles", (Func<HttpContext, ArticleService, Task<IResult>>)ListArticlesAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesList", Tenancy.TenantScoped, "Article", "The articles the caller may read, at most 100, without their text. A reader sees published articles whose visibility they may read (public for everyone, signedIn for requesters and support users, internal for readers of tickets); a manager sees all, drafts included. q searches the published title and the start of the text (every word must match); language puts that language first; category and state (a manager) narrow the list.")
+            .Produces<ArticleListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/articles", (Func<HttpContext, ArticleService, Task<IResult>>)CreateArticleAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesCreate", Tenancy.TenantScoped, "Article", "Write a draft article: a category, a title, an optional text (plain text or Markdown, up to 100 000 characters; never HTML), a language (en by default), a visibility (the category's by default; never more open than the category, 422) and a slug (made from the title when absent; taken in the language: 409).")
+            .Idempotent()
+            .Accepts<CreateArticle>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/articles/{articleId}", (Func<string, HttpContext, ArticleService, Task<IResult>>)GetArticleAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesGet", Tenancy.TenantScoped, "Article", "One article with its text; 404 for one the caller may not read. A reader sees the published version; a manager the working copy, or the published version with view=published.")
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/articles/by-slug/{language}/{slug}", (Func<string, string, HttpContext, ArticleService, Task<IResult>>)GetArticleBySlugAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesGetBySlug", Tenancy.TenantScoped, "Article", "One article by its language and slug, as helpdeskArticlesGet shows it.")
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/articles/{articleId}", (Func<string, HttpContext, ArticleService, Task<IResult>>)UpdateArticleAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesUpdate", Tenancy.TenantScoped, "Article", "Change the working copy: category, title, text, language, visibility or slug. A published article keeps showing its published version until it is published again.")
+            .Accepts<UpdateArticle>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/articles/{articleId}/actions/publish", (Func<string, HttpContext, ArticleService, Task<IResult>>)PublishArticleAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesPublish", Tenancy.TenantScoped, "Article", "Publish the working copy as a new version, kept with who published it and when; an article without a text is refused (422), and one whose working copy has not changed since its last version gets no new version.")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/articles/{articleId}/actions/unpublish", (Func<string, HttpContext, ArticleService, Task<IResult>>)UnpublishArticleAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesUnpublish", Tenancy.TenantScoped, "Article", "Take an article back to a draft; its versions stay.")
+            .RequiresIfMatch()
+            .EmitsETag()
+            .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/articles/{articleId}/versions", (Func<string, HttpContext, ArticleService, Task<IResult>>)ListArticleVersionsAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesVersions", Tenancy.TenantScoped, "Article", "The published versions of an article, newest first, with who published each and when.")
+            .Produces<ArticleVersionListResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/articles/{articleId}/versions/{versionId}", (Func<string, string, HttpContext, ArticleService, Task<IResult>>)GetArticleVersionAsync)
+            .RequirePermission("Helpdesk.Articles.Manage")
+            .EolentOperation(Module, "helpdeskArticlesVersionGet", Tenancy.TenantScoped, "Article", "One published version with its text.")
+            .Produces<ArticleVersionResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/links", (Func<string, HttpContext, TicketService, LinkService, Task<IResult>>)AddLinkAsync)
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskTicketsLinksCreate", Tenancy.TenantScoped, "TicketLink", "Link a ticket to another ticket (related or duplicateOf, with ticketId) or to a record of another module (record, with module, entityType and entityId as text). Up to twenty links start at a ticket (422 beyond that); a link that exists is refused with 409; a closed ticket is refused with 409.")
@@ -481,6 +577,119 @@ public static class HelpdeskEndpoints
         context.Request.CheckIfMatch(entry);
         await service.DeleteAsync(entry, context.RequestAborted).ConfigureAwait(false);
         return Results.NoContent();
+    }
+
+    private static ArticleCategoryResponse Show(ArticleCategory c) => new(c.Id, ArticleService.ShowNames(c.Names), c.SortOrder, c.Visibility, c.Version, c.CreatedAt);
+
+    private static ArticleResponse Show(ArticleView v) => new(v.Article.Id, v.Article.CategoryId, v.Article.Slug, v.Article.Language, v.Article.Visibility, v.Article.State, v.Title, v.Body, v.Article.PublishedAt, v.Article.PublishedBy, v.HasDraftChanges, v.Article.Version, v.Article.CreatedAt);
+
+    private static bool PublishedView(HttpContext context) => context.Request.Query.TryGetValue("view", out var v) && v.Count > 0 && v[0] == "published";
+
+    private static string? QueryText(HttpContext context, string name) => context.Request.Query.TryGetValue(name, out var v) && v.Count > 0 ? v[0] : null;
+
+    private static async Task<T> ReadBodyAsync<T>(HttpContext context)
+        where T : class
+        => await context.Request.ReadFromJsonAsync<T>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+
+    private static async Task<IResult> ListArticleCategoriesAsync(HttpContext context, ArticleService service)
+        => Results.Json(new ArticleCategoryListResponse([.. (await service.ListCategoriesAsync(context.RequestAborted).ConfigureAwait(false)).Select(static c => Show(c))]));
+
+    private static async Task<IResult> CreateArticleCategoryAsync(HttpContext context, ArticleService service)
+    {
+        var category = await service.CreateCategoryAsync(await ReadBodyAsync<CreateArticleCategory>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(category);
+        return Results.Created($"/api/v1/helpdesk/article-categories/{category.Id}", Show(category));
+    }
+
+    private static async Task<IResult> GetArticleCategoryAsync(string categoryId, HttpContext context, ArticleService service)
+    {
+        var category = await service.GetCategoryAsync(ParseId(categoryId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(category);
+        return Results.Ok(Show(category));
+    }
+
+    private static async Task<IResult> UpdateArticleCategoryAsync(string categoryId, HttpContext context, ArticleService service)
+    {
+        var category = await service.GetCategoryAsync(ParseId(categoryId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(category);
+        await service.UpdateCategoryAsync(category, await ReadBodyAsync<UpdateArticleCategory>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(category);
+        return Results.Ok(Show(category));
+    }
+
+    private static async Task<IResult> ListArticlesAsync(HttpContext context, ArticleService service)
+    {
+        Guid? category = null;
+        if (QueryText(context, "category") is { } text)
+        {
+            category = Guid.TryParse(text, out var id) ? id : throw new EolentValidationException([ValidationItem.InvalidParameter("category")]);
+        }
+
+        var query = new ArticleQuery(QueryText(context, "q"), QueryText(context, "language"), category, QueryText(context, "state"));
+        return Results.Json(new ArticleListResponse([.. (await service.ListAsync(query, context.RequestAborted).ConfigureAwait(false)).Select(static v => Show(v))]));
+    }
+
+    private static async Task<IResult> CreateArticleAsync(HttpContext context, ArticleService service)
+    {
+        var view = await service.CreateAsync(await ReadBodyAsync<CreateArticle>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(view.Article);
+        return Results.Created($"/api/v1/helpdesk/articles/{view.Article.Id}", Show(view));
+    }
+
+    private static async Task<IResult> GetArticleAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var view = await service.GetAsync(ParseId(articleId), PublishedView(context), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(view.Article);
+        return Results.Ok(Show(view));
+    }
+
+    private static async Task<IResult> GetArticleBySlugAsync(string language, string slug, HttpContext context, ArticleService service)
+    {
+        var view = await service.GetBySlugAsync(language.ToLowerInvariant(), slug, PublishedView(context), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(view.Article);
+        return Results.Ok(Show(view));
+    }
+
+    private static async Task<IResult> UpdateArticleAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(article);
+        var view = await service.UpdateAsync(article, await ReadBodyAsync<UpdateArticle>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(article);
+        return Results.Ok(Show(view));
+    }
+
+    private static async Task<IResult> PublishArticleAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(article);
+        await service.PublishAsync(article, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(article);
+        return Results.Ok(Show(await service.GetAsync(article.Id, false, context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> UnpublishArticleAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(article);
+        await service.UnpublishAsync(article, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(article);
+        return Results.Ok(Show(await service.GetAsync(article.Id, false, context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> ListArticleVersionsAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        var versions = await service.ListVersionsAsync(article, context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new ArticleVersionListResponse([.. versions.Select(static v => new ArticleVersionResponse(v.Id, v.Title, null, v.PublishedAt, v.PublishedBy))]));
+    }
+
+    private static async Task<IResult> GetArticleVersionAsync(string articleId, string versionId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        var (version, body) = await service.GetVersionAsync(article, ParseId(versionId), context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(new ArticleVersionResponse(version.Id, version.Title, body, version.PublishedAt, version.PublishedBy));
     }
 
     private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);

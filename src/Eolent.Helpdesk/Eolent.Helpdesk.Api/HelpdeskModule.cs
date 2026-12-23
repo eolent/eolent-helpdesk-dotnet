@@ -42,6 +42,9 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<TeamService>();
         services.TryAddScoped<ITimeStore, EfTimeStore>();
         services.TryAddScoped<TimeService>();
+        services.TryAddScoped<IArticleStore, EfArticleStore>();
+        services.TryAddScoped<ArticleBodies>();
+        services.TryAddScoped<ArticleService>();
         services.TryAddScoped<IMergeStore, EfMergeStore>();
         services.TryAddScoped<MergeService>();
         services.TryAddScoped<InboundMailHandler>();

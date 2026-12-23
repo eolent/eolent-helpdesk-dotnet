@@ -104,6 +104,38 @@ public sealed class HelpdeskModel : IModuleModel
             e.HasIndex(static x => new { x.TenantId, x.TicketId });
             e.HasIndex(static x => new { x.TenantId, x.UserId, x.WorkDate });
         });
+        modelBuilder.Entity<ArticleCategory>(e =>
+        {
+            e.ToTable("helpdesk_article_categories");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Names).HasMaxLength(2000).IsRequired();
+            e.Property(static x => x.Visibility).HasMaxLength(10).IsRequired();
+        });
+        modelBuilder.Entity<Article>(e =>
+        {
+            e.ToTable("helpdesk_articles");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Slug).HasMaxLength(150).IsRequired();
+            e.Property(static x => x.Language).HasMaxLength(12).IsRequired();
+            e.Property(static x => x.Visibility).HasMaxLength(10).IsRequired();
+            e.Property(static x => x.State).HasMaxLength(10).IsRequired();
+            e.Property(static x => x.Title).HasMaxLength(255).IsRequired();
+            e.Property(static x => x.PublishedTitle).HasMaxLength(255);
+            e.Property(static x => x.SearchText).HasMaxLength(4400);
+            // One address per language, even when two requests race (PRD KB1, X3): the database refuses the second.
+            e.HasIndex(static x => new { x.TenantId, x.Language, x.Slug }).IsUnique();
+            e.HasIndex(static x => new { x.TenantId, x.CategoryId });
+        });
+        modelBuilder.Entity<ArticleVersion>(e =>
+        {
+            e.ToTable("helpdesk_article_versions");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Title).HasMaxLength(255).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.ArticleId, x.PublishedAt });
+        });
         modelBuilder.Entity<Team>(e =>
         {
             e.ToTable("helpdesk_teams");

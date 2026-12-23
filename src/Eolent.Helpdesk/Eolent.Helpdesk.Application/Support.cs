@@ -39,6 +39,15 @@ public static class HelpdeskErrors
     /// <summary>The entry is another person's and the caller does not hold <c>Helpdesk.Time.Manage</c> (PRD TE1): 403.</summary>
     public const string TimeNotOwn = "Helpdesk.Time.NotOwn";
 
+    /// <summary>An article's slug is already used in its language (PRD KB1): 409.</summary>
+    public const string ArticleSlugTaken = "Helpdesk.Articles.SlugTaken";
+
+    /// <summary>An article is more open than its category allows (PRD KB1): 422.</summary>
+    public const string ArticleVisibilityTooOpen = "Helpdesk.Articles.VisibilityTooOpen";
+
+    /// <summary>An article without a text cannot be published (PRD KB1): 422.</summary>
+    public const string ArticleNoBody = "Helpdesk.Articles.NoBody";
+
     /// <summary>The assignee is not an active user (PRD T4): 400.</summary>
     public const string AssigneeInvalid = "Helpdesk.Assignee.Invalid";
 }
