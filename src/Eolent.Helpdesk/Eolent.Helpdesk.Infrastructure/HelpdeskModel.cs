@@ -104,8 +104,8 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.Module).HasMaxLength(64);
             e.Property(static x => x.EntityType).HasMaxLength(128);
             e.Property(static x => x.EntityId).HasMaxLength(200);
-            e.Property(static x => x.TargetKey).HasMaxLength(400).IsRequired();
-            e.HasIndex(static x => new { x.TenantId, x.TicketId, x.Kind, x.TargetKey }).IsUnique();
+            e.Property(static x => x.TargetKey).HasMaxLength(500).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.Kind, x.TargetKey }).IsUnique();
             e.HasIndex(static x => new { x.TenantId, x.TargetTicketId });
         });
         modelBuilder.Entity<LoopGuard>(e =>

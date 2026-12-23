@@ -50,7 +50,7 @@ public sealed class TicketLink : ITenantScoped
     /// <summary>The id of a linked record as text, or null.</summary>
     public string? EntityId { get; set; }
 
-    /// <summary>The identity of the target for the unique index: <c>ticket:&lt;id&gt;</c> or <c>module|type|id</c>; never null so that every database treats it alike.</summary>
+    /// <summary>The identity of the link for the unique index (with the kind), never null so that every database treats it alike: for tickets the two ids in order (the same from either end), for a record the ticket and the length-prefixed fields.</summary>
     public string TargetKey { get; set; } = string.Empty;
 
     /// <summary>When it was added.</summary>

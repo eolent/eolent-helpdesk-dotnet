@@ -62,7 +62,7 @@ public sealed class LinkTests
 
     [Fact]
     [Trait("requirement", "T5")]
-    public async Task A_bad_a_repeated_or_a_twenty_first_link_is_refused_and_so_is_a_reader()
+    public async Task A_link_to_oneself_to_nothing_to_a_reserved_kind_or_without_its_fields_is_refused_and_so_is_a_reader()
     {
         await using var host = new HelpdeskHost();
         var ann = host.Client(HelpdeskHost.Ann);
@@ -76,19 +76,44 @@ public sealed class LinkTests
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, url, new { kind = "record", module = "bad module", entityType = "X", entityId = "1" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "X" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(host.Client(HelpdeskHost.Bob), url, new { kind = "related", ticketId = b })).StatusCode);
+        Assert.Empty(await LinksAsync(ann, a));
+    }
+
+    [Fact]
+    [Trait("requirement", "T5")]
+    public async Task A_pair_of_tickets_counts_once_per_kind_from_either_end_and_records_with_a_separator_stay_apart()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var a = await OpenAsync(ann);
+        var b = await OpenAsync(ann);
+        var url = $"/api/v1/helpdesk/tickets/{a}/links";
 
         Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { kind = "related", ticketId = b })).StatusCode);
-        // The same pair twice, from either end, is one link.
         Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(ann, url, new { kind = "related", ticketId = b })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{b}/links", new { kind = "related", ticketId = a })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { kind = "duplicateOf", ticketId = b })).StatusCode);
 
-        for (var i = 1; i < 20; i++)
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "A|B", entityId = "C" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "A", entityId = "B|C" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "A", entityId = "B|C" })).StatusCode);
+    }
+
+    [Fact]
+    [Trait("requirement", "T5")]
+    public async Task A_twenty_first_link_is_refused()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var a = await OpenAsync(ann);
+        var url = $"/api/v1/helpdesk/tickets/{a}/links";
+
+        for (var i = 0; i < 20; i++)
         {
             Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "Deal", entityId = "d-" + i })).StatusCode);
         }
 
-        var twentyFirst = await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "Deal", entityId = "d-21" });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, twentyFirst.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(ann, url, new { kind = "record", module = "crm", entityType = "Deal", entityId = "d-21" })).StatusCode);
         Assert.Equal(20, (await LinksAsync(ann, a)).Count);
     }
 

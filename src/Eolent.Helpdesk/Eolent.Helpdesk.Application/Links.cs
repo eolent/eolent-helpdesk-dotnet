@@ -35,8 +35,8 @@ public interface ILinkStore
     /// <summary>How many links start at the ticket.</summary>
     Task<int> CountOutgoingAsync(Guid ticketId, CancellationToken cancellationToken);
 
-    /// <summary>Whether a link of this kind joins the two tickets, in either direction.</summary>
-    Task<bool> ExistsBetweenAsync(Guid ticketId, Guid otherId, string kind, CancellationToken cancellationToken);
+    /// <summary>Whether a link of this kind with this <see cref="TicketLink.TargetKey"/> exists.</summary>
+    Task<bool> ExistsAsync(string kind, string targetKey, CancellationToken cancellationToken);
 
     /// <summary>One tracked link that starts at the ticket, or null.</summary>
     Task<TicketLink?> GetAsync(Guid ticketId, Guid linkId, CancellationToken cancellationToken);
@@ -79,24 +79,26 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
                 throw new EolentValidationException([ValidationItem.Invalid("ticketId")]);
             }
 
-            if (await store.ExistsBetweenAsync(ticket.Id, otherId, request.Kind, cancellationToken).ConfigureAwait(false))
-            {
-                throw EolentException.Of(HelpdeskErrors.Conflict, 409);
-            }
-
             link.TargetTicketId = otherId;
-            link.TargetKey = "ticket:" + otherId.ToString("N");
+            // One key for the pair whichever end it was added from, so that two requests that race from both ends meet in the unique index.
+            link.TargetKey = TicketPairKey(ticket.Id, otherId);
         }
         else if (request.Kind == LinkKinds.Record)
         {
             link.Module = Check(request.Module, 64, "module", Name());
             link.EntityType = Check(request.EntityType, 128, "entityType", null);
             link.EntityId = Check(request.EntityId, 200, "entityId", null);
-            link.TargetKey = link.Module + "|" + link.EntityType + "|" + link.EntityId;
+            // Length-prefixed, so that a separator inside a field cannot make two records one key.
+            link.TargetKey = "r:" + ticket.Id.ToString("N") + ":" + link.Module.Length + ":" + link.Module + link.EntityType.Length + ":" + link.EntityType + link.EntityId;
         }
         else
         {
             throw new EolentValidationException([ValidationItem.Invalid("kind")]);
+        }
+
+        if (await store.ExistsAsync(link.Kind, link.TargetKey, cancellationToken).ConfigureAwait(false))
+        {
+            throw EolentException.Of(HelpdeskErrors.Conflict, 409);
         }
 
         if (await store.CountOutgoingAsync(ticket.Id, cancellationToken).ConfigureAwait(false) >= MaxLinks)
@@ -104,6 +106,8 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
             throw EolentException.Of(HelpdeskErrors.LinksLimit, 422);
         }
 
+        // Touching the ticket makes two requests that add a link to it at once meet in its version, so the twenty-link limit cannot be passed by a race.
+        ticket.UpdatedAt = link.CreatedAt;
         store.Add(link);
         audit.RecordAction(Module, nameof(TicketLink), link.Id.ToString(), "create");
         await CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -121,10 +125,14 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
             throw EolentException.Of(HelpdeskErrors.Conflict, 409);
         }
 
+        ticket.UpdatedAt = time.GetUtcNow();
         store.Remove(link);
         audit.RecordAction(Module, nameof(TicketLink), link.Id.ToString(), "delete");
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The key of a pair of tickets, the same from either end: <c>t:</c> and the two ids in order.</summary>
+    internal static string TicketPairKey(Guid a, Guid b) => a.CompareTo(b) <= 0 ? "t:" + a.ToString("N") + ":" + b.ToString("N") : "t:" + b.ToString("N") + ":" + a.ToString("N");
 
     private static void Refuse(Ticket ticket)
     {
@@ -146,7 +154,7 @@ public sealed partial class LinkService(ILinkStore store, TicketService tickets,
         {
             await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (UniqueViolationException)
+        catch (Exception e) when (e is UniqueViolationException or ConcurrencyConflictException)
         {
             // The same link was added at once (the unique index on ticket, kind and target is the net): the caller repeats the call (PRD X3).
             throw EolentException.Of(HelpdeskErrors.Conflict, 409);

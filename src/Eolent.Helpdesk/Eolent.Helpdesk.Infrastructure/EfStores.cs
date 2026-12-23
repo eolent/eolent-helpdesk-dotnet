@@ -234,8 +234,7 @@ public sealed class EfLinkStore(EolentDbContext context) : ILinkStore
     public Task<int> CountOutgoingAsync(Guid ticketId, CancellationToken cancellationToken) => context.Set<TicketLink>().CountAsync(l => l.TicketId == ticketId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> ExistsBetweenAsync(Guid ticketId, Guid otherId, string kind, CancellationToken cancellationToken)
-        => context.Set<TicketLink>().AnyAsync(l => l.Kind == kind && ((l.TicketId == ticketId && l.TargetTicketId == otherId) || (l.TicketId == otherId && l.TargetTicketId == ticketId)), cancellationToken);
+    public Task<bool> ExistsAsync(string kind, string targetKey, CancellationToken cancellationToken) => context.Set<TicketLink>().AnyAsync(l => l.Kind == kind && l.TargetKey == targetKey, cancellationToken);
 
     /// <inheritdoc />
     public Task<TicketLink?> GetAsync(Guid ticketId, Guid linkId, CancellationToken cancellationToken) => context.Set<TicketLink>().SingleOrDefaultAsync(l => l.Id == linkId && l.TicketId == ticketId, cancellationToken);
