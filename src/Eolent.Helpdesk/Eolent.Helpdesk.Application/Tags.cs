@@ -43,11 +43,11 @@ public sealed class TagService(ITagStore store, ICallerAccessor callers, IUnitOf
 
     private const string Module = "helpdesk";
 
-    /// <summary>The comparison form of a label, or null when it is not a valid label.</summary>
+    /// <summary>The comparison form of a label, or null when it is not a valid label: 1 to 50 characters, no control character and no slash (a label is a path segment of the remove call, and a decoded slash would split it).</summary>
     public static string? KeyOf(string? label)
     {
         var clean = HelpdeskText.Clean(label);
-        return clean is null || clean.Length > LabelLength || clean.Any(char.IsControl) ? null : clean.ToLowerInvariant();
+        return clean is null || clean.Length > LabelLength || clean.Any(static c => char.IsControl(c) || c is '/' or '\\') ? null : clean.ToLowerInvariant();
     }
 
     /// <summary>The tags of a ticket, oldest first.</summary>

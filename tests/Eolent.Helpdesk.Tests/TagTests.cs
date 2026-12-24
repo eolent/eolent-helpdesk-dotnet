@@ -43,6 +43,7 @@ public sealed class TagTests
 
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{one}/tags", new { label = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{one}/tags", new { label = new string('x', 51) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{one}/tags", new { label = "billing/urgent" })).StatusCode);
 
         var tagged = await HelpdeskHost.ReadAsync(await bob.GetAsync("/api/v1/helpdesk/tickets?filter[tag]=vip"));
         Assert.Equal(one, Assert.Single(tagged.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
