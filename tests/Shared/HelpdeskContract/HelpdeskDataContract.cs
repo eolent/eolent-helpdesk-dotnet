@@ -413,6 +413,27 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "SR1")]
+    public async Task A_saved_reply_name_is_unique_within_its_scope_the_same_on_both_databases()
+    {
+        await using var host = NewHost();
+        var team = Guid.NewGuid();
+        Task AddAsync(Guid tenant, Guid? teamId, string name) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<SavedReply>().Add(new SavedReply { Id = Guid.NewGuid(), Name = name, NameKey = name.ToLowerInvariant(), TeamId = teamId, ScopeKey = teamId is { } t ? t.ToString("N") : SavedReply.EveryoneScope, CrmTemplateId = Guid.NewGuid(), CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, null, "thanks");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, null, "thanks"));
+        await AddAsync(TenantA, team, "thanks");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, team, "thanks"));
+        await AddAsync(TenantB, null, "thanks");
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {

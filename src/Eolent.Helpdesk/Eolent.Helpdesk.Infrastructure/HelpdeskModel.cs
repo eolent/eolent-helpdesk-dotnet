@@ -136,6 +136,16 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.Title).HasMaxLength(255).IsRequired();
             e.HasIndex(static x => new { x.TenantId, x.ArticleId, x.PublishedAt });
         });
+        modelBuilder.Entity<SavedReply>(e =>
+        {
+            e.ToTable("helpdesk_saved_replies");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(static x => x.NameKey).HasMaxLength(100).IsRequired();
+            e.Property(static x => x.ScopeKey).HasMaxLength(32).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.ScopeKey, x.NameKey }).IsUnique();
+        });
         modelBuilder.Entity<Team>(e =>
         {
             e.ToTable("helpdesk_teams");

@@ -519,3 +519,35 @@ public sealed class EfArticleStore(EolentDbContext context) : IArticleStore
     /// <inheritdoc />
     public void Add(ArticleVersion version) => context.Set<ArticleVersion>().Add(version);
 }
+
+/// <summary>The saved replies in the module's database (PRD SR1).</summary>
+public sealed class EfSavedReplyStore(EolentDbContext context) : ISavedReplyStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SavedReply>> ListAsync(bool activeOnly, Guid? teamId, CancellationToken cancellationToken)
+    {
+        var replies = context.Set<SavedReply>().AsNoTracking();
+        if (activeOnly)
+        {
+            replies = replies.Where(static r => r.Active);
+        }
+
+        if (teamId is { } team)
+        {
+            replies = replies.Where(r => r.TeamId == null || r.TeamId == team);
+        }
+
+        return await replies.OrderBy(static r => r.TeamId != null).ThenBy(static r => r.ScopeKey).ThenBy(static r => r.Name).ThenBy(static r => r.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<SavedReply?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<SavedReply>().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> NameTakenAsync(string scopeKey, string nameKey, Guid? exceptId, CancellationToken cancellationToken)
+        => context.Set<SavedReply>().AnyAsync(r => r.ScopeKey == scopeKey && r.NameKey == nameKey && (exceptId == null || r.Id != exceptId), cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(SavedReply reply) => context.Set<SavedReply>().Add(reply);
+}
+
