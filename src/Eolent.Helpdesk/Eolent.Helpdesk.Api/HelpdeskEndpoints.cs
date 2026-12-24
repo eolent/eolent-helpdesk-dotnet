@@ -57,6 +57,12 @@ public sealed record MarkSpamResponse(TicketResponse Ticket, bool SenderBlocked)
 /// <summary>One link of a ticket (PRD T5).</summary>
 public sealed record LinkResponse(Guid Id, string Kind, string Direction, Guid? TicketId, string? Module, string? EntityType, string? EntityId, DateTimeOffset CreatedAt, Guid? CreatedBy);
 
+/// <summary>A trigger: an event, a condition on the ticket and actions (PRD TR1). <c>disabledReason</c> says why the application switched it off (PRD TR2).</summary>
+public sealed record TriggerResponse(Guid Id, string Name, string Event, int SortOrder, bool Enabled, string? DisabledReason, TriggerCondition Condition, IReadOnlyList<TriggerAction> Actions, string Version, DateTimeOffset CreatedAt);
+
+/// <summary>The triggers in the order they run.</summary>
+public sealed record TriggerListResponse(IReadOnlyList<TriggerResponse> Items);
+
 /// <summary>The tags of a ticket, oldest first (PRD T4).</summary>
 public sealed record TagListResponse(IReadOnlyList<string> Items);
 
@@ -442,6 +448,31 @@ public static class HelpdeskEndpoints
             .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/triggers", (Func<HttpContext, TriggerService, Task<IResult>>)ListTriggersAsync)
+            .RequirePermission("Helpdesk.Rules.Manage")
+            .EolentOperation(Module, "helpdeskTriggersList", Tenancy.TenantScoped, "Trigger", "The triggers in the order they run, with their conditions and actions.")
+            .Produces<TriggerListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/triggers", (Func<HttpContext, TriggerService, Task<IResult>>)CreateTriggerAsync)
+            .RequirePermission("Helpdesk.Rules.Manage")
+            .EolentOperation(Module, "helpdeskTriggersCreate", Tenancy.TenantScoped, "Trigger", "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.")
+            .Idempotent()
+            .Accepts<CreateTrigger>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TriggerResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/triggers/{triggerId}", (Func<string, HttpContext, TriggerService, Task<IResult>>)GetTriggerAsync)
+            .RequirePermission("Helpdesk.Rules.Manage")
+            .EolentOperation(Module, "helpdeskTriggersGet", Tenancy.TenantScoped, "Trigger", "One trigger.")
+            .EmitsETag()
+            .Produces<TriggerResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/triggers/{triggerId}", (Func<string, HttpContext, TriggerService, Task<IResult>>)UpdateTriggerAsync)
+            .RequirePermission("Helpdesk.Rules.Manage")
+            .EolentOperation(Module, "helpdeskTriggersUpdate", Tenancy.TenantScoped, "Trigger", "Change a trigger: its name, event, place, condition or actions (a condition or actions replace the old ones), or switch it on or off with enabled. Switching it on clears the reason it was switched off. Every change is audited; switching is audited as such.")
+            .Accepts<UpdateTrigger>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TriggerResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/saved-replies", (Func<HttpContext, SavedReplyService, Task<IResult>>)ListSavedRepliesAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskSavedRepliesList", Tenancy.TenantScoped, "SavedReply", "The saved replies, those for everyone first, then by team and name. active=true leaves out the inactive ones; team shows those for everyone and those of one team.")
@@ -814,6 +845,34 @@ public static class HelpdeskEndpoints
     private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Calendar, v.Team.TimeZone, OpeningHours.Show(v.Team.OpeningHours), v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
 
     private static SavedReplyResponse Show(SavedReply r) => new(r.Id, r.Name, r.TeamId, r.CrmTemplateId, r.Active, r.Version, r.CreatedAt);
+
+    private static TriggerResponse Show(TriggerView v) => new(v.Trigger.Id, v.Trigger.Name, v.Trigger.Event, v.Trigger.SortOrder, v.Trigger.Enabled, v.Trigger.DisabledReason, v.Condition, v.Actions, v.Trigger.Version, v.Trigger.CreatedAt);
+
+    private static async Task<IResult> ListTriggersAsync(HttpContext context, TriggerService service)
+        => Results.Json(new TriggerListResponse([.. (await service.ListAsync(context.RequestAborted).ConfigureAwait(false)).Select(static v => Show(v))]));
+
+    private static async Task<IResult> CreateTriggerAsync(HttpContext context, TriggerService service)
+    {
+        var trigger = await service.CreateAsync(await ReadBodyAsync<CreateTrigger>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(trigger);
+        return Results.Created($"/api/v1/helpdesk/triggers/{trigger.Id}", Show(TriggerService.Read(trigger)));
+    }
+
+    private static async Task<IResult> GetTriggerAsync(string triggerId, HttpContext context, TriggerService service)
+    {
+        var trigger = await service.GetRequiredAsync(ParseId(triggerId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(trigger);
+        return Results.Ok(Show(TriggerService.Read(trigger)));
+    }
+
+    private static async Task<IResult> UpdateTriggerAsync(string triggerId, HttpContext context, TriggerService service)
+    {
+        var trigger = await service.GetRequiredAsync(ParseId(triggerId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(trigger);
+        await service.UpdateAsync(trigger, await ReadBodyAsync<UpdateTrigger>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(trigger);
+        return Results.Ok(Show(TriggerService.Read(trigger)));
+    }
 
     private static async Task<IResult> ListSavedRepliesAsync(HttpContext context, SavedReplyService service)
     {

@@ -67,6 +67,10 @@
       "parent": "Helpdesk.Teams"
     },
     {
+      "name": "Helpdesk.Rules.Manage",
+      "displayName": "Manage triggers and rules"
+    },
+    {
       "name": "Helpdesk.Replies.Manage",
       "displayName": "Manage saved replies"
     },
@@ -161,6 +165,12 @@
       "sensitiveProperties": [
         "addressKey"
       ]
+    },
+    {
+      "name": "Trigger",
+      "description": "A rule that runs when something happens to a ticket: an event, a condition and actions.",
+      "tenancy": "tenantScoped",
+      "auditing": true
     },
     {
       "name": "TicketTag",
@@ -879,6 +889,42 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "TimeEntry"
+    },
+    {
+      "operationId": "helpdeskTriggersList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/triggers",
+      "description": "The triggers in the order they run, with their conditions and actions.",
+      "permission": "Helpdesk.Rules.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Trigger"
+    },
+    {
+      "operationId": "helpdeskTriggersCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/triggers",
+      "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
+      "permission": "Helpdesk.Rules.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Trigger"
+    },
+    {
+      "operationId": "helpdeskTriggersGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/triggers/{triggerId}",
+      "description": "One trigger.",
+      "permission": "Helpdesk.Rules.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Trigger"
+    },
+    {
+      "operationId": "helpdeskTriggersUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/triggers/{triggerId}",
+      "description": "Change a trigger: its name, event, place, condition or actions (a condition or actions replace the old ones), or switch it on or off with enabled. Switching it on clears the reason it was switched off. Every change is audited; switching is audited as such.",
+      "permission": "Helpdesk.Rules.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Trigger"
     }
   ],
   "localization": {

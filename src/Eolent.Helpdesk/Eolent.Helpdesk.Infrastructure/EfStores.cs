@@ -573,3 +573,26 @@ public sealed class EfTagStore(EolentDbContext context) : ITagStore
     /// <inheritdoc />
     public void Remove(TicketTag tag) => context.Set<TicketTag>().Remove(tag);
 }
+
+/// <summary>The triggers in the module's database (PRD TR1).</summary>
+public sealed class EfTriggerStore(EolentDbContext context) : ITriggerStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Trigger>> ListAsync(CancellationToken cancellationToken)
+        => await context.Set<Trigger>().AsNoTracking().OrderBy(static t => t.SortOrder).ThenBy(static t => t.Name).ThenBy(static t => t.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<Trigger?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<Trigger>().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> NameTakenAsync(string nameKey, Guid? exceptId, CancellationToken cancellationToken)
+        => context.Set<Trigger>().AnyAsync(t => t.NameKey == nameKey && (exceptId == null || t.Id != exceptId), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> NextSortOrderAsync(CancellationToken cancellationToken)
+        => (await context.Set<Trigger>().Select(static t => (int?)t.SortOrder).MaxAsync(cancellationToken).ConfigureAwait(false) ?? 0) + 10;
+
+    /// <inheritdoc />
+    public void Add(Trigger trigger) => context.Set<Trigger>().Add(trigger);
+}
+
