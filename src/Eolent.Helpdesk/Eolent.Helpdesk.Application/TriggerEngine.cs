@@ -100,48 +100,23 @@ public sealed class TriggerEngine(
                 continue;
             }
 
+            TriggerCondition condition;
             try
             {
-                var condition = JsonSerializer.Deserialize<TriggerCondition>(trigger.Condition, Json) ?? new TriggerCondition();
-                if (!Matches(condition, ticket, tags) || await store.FiringExistsAsync(trigger.Id, ticket.Id, key, cancellationToken).ConfigureAwait(false))
-                {
-                    continue;
-                }
-
-                store.Add(new TriggerFiring { Id = ids.NewId(), TriggerId = trigger.Id, TicketId = ticket.Id, FiringKey = key, FiredAt = time.GetUtcNow() });
-                var before = Snapshot(ticket, tags);
-                var actions = JsonSerializer.Deserialize<List<TriggerAction>>(trigger.Actions, Json) ?? [];
-                var applied = 0;
-                try
-                {
-                    using (origin.ByTrigger(trigger.Id))
-                    {
-                        foreach (var action in actions)
-                        {
-                            await ApplyAsync(trigger, action, ticket, tags, cancellationToken).ConfigureAwait(false);
-                            applied++;
-                        }
-                    }
-                }
-                catch (Exception e) when (e is EolentException or EolentValidationException)
-                {
-                    // The actions before the failing one stay applied (they are in the change's unit of work); the audit says how many, so that the half-done trigger is not a secret.
-                    changedAny |= Snapshot(ticket, tags) != before;
-                    audit.RecordAction(Module, Entity, trigger.Id.ToString(), "applied-" + applied.ToString(CultureInfo.InvariantCulture) + "-of-" + actions.Count.ToString(CultureInfo.InvariantCulture));
-                    throw;
-                }
-
-                changedAny |= Snapshot(ticket, tags) != before;
+                condition = JsonSerializer.Deserialize<TriggerCondition>(trigger.Condition, Json) ?? new TriggerCondition();
             }
-            catch (Exception e) when (e is EolentException or EolentValidationException or JsonException)
+            catch (JsonException)
             {
-                // A trigger that cannot be evaluated (a condition or actions that cannot be read, an action the ticket refuses) is switched off, and the change that fired it goes on (PRD TR2).
-                // The reason is a code, never the ticket's text. A failure of the database or of anything else is not the trigger's fault: it propagates and fails the change, which can be repeated.
-                trigger.Enabled = false;
-                trigger.DisabledReason = e is JsonException ? "unreadable" : "failed";
-                trigger.UpdatedAt = time.GetUtcNow();
-                audit.RecordAction(Module, Entity, trigger.Id.ToString(), "auto-disable");
+                Disable(trigger, "unreadable");
+                continue;
             }
+
+            if (!Matches(condition, ticket, tags))
+            {
+                continue;
+            }
+
+            changedAny |= (await FireAsync(trigger, ticket, tags, key, cancellationToken).ConfigureAwait(false)).Changed;
         }
 
         if (!changedAny)
@@ -156,6 +131,79 @@ public sealed class TriggerEngine(
         }
 
         await RunAsync(ticket, TriggerEvents.Changed, key + ":" + (depth + 1).ToString(CultureInfo.InvariantCulture), tags, depth + 1, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fires a time-based rule for a ticket (PRD TR3) in the caller's unit of work, without committing: the actions, then the <c>changed</c> chain for what they changed. Returns false when the rule had already
+    /// fired for the ticket or the tags and the rest of the condition do not hold.
+    /// </summary>
+    public async Task<bool> RunTimeRuleAsync(Trigger trigger, TriggerCondition condition, Ticket ticket, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(ticket);
+        var tags = new HashSet<string>((await tagStore.GetForTicketAsync(ticket.Id, cancellationToken).ConfigureAwait(false)).Select(static t => t.LabelKey), StringComparer.Ordinal);
+        if (!Matches(condition, ticket, tags))
+        {
+            return false;
+        }
+
+        var result = await FireAsync(trigger, ticket, tags, TimeKey, cancellationToken).ConfigureAwait(false);
+        if (result.Fired && result.Changed)
+        {
+            await RunAsync(ticket, TriggerEvents.Changed, TimeKey + ":1", tags, 1, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result.Fired;
+    }
+
+    /// <summary>The firing key of a time-based rule: it fires once per ticket, whatever the time it noticed.</summary>
+    public const string TimeKey = "time";
+
+    private readonly record struct FireResult(bool Fired, bool Changed);
+
+    private async Task<FireResult> FireAsync(Trigger trigger, Ticket ticket, HashSet<string> tags, string key, CancellationToken cancellationToken)
+    {
+        if (await store.FiringExistsAsync(trigger.Id, ticket.Id, key, cancellationToken).ConfigureAwait(false))
+        {
+            return new FireResult(false, false);
+        }
+
+        store.Add(new TriggerFiring { Id = ids.NewId(), TriggerId = trigger.Id, TicketId = ticket.Id, FiringKey = key, FiredAt = time.GetUtcNow() });
+        var before = Snapshot(ticket, tags);
+        var applied = 0;
+        var total = 0;
+        try
+        {
+            var actions = JsonSerializer.Deserialize<List<TriggerAction>>(trigger.Actions, Json) ?? [];
+            total = actions.Count;
+            using (origin.ByTrigger(trigger.Id))
+            {
+                foreach (var action in actions)
+                {
+                    await ApplyAsync(trigger, action, ticket, tags, cancellationToken).ConfigureAwait(false);
+                    applied++;
+                }
+            }
+        }
+        catch (Exception e) when (e is EolentException or EolentValidationException or JsonException)
+        {
+            // A trigger that cannot run (actions that cannot be read, an action the ticket refuses) is switched off, and the change that fired it goes on (PRD TR2). The actions before the failing one stay applied
+            // (they are in the change's unit of work); the audit says how many, so that a half-done trigger is not a secret. The reason is a code, never the ticket's text. A failure of the database or of anything
+            // else is not the trigger's fault: it propagates and fails the change, which can be repeated.
+            audit.RecordAction(Module, Entity, trigger.Id.ToString(), "applied-" + applied.ToString(CultureInfo.InvariantCulture) + "-of-" + total.ToString(CultureInfo.InvariantCulture));
+            Disable(trigger, e is JsonException ? "unreadable" : "failed");
+        }
+
+        return new FireResult(true, Snapshot(ticket, tags) != before);
+    }
+
+    private void Disable(Trigger trigger, string reason)
+    {
+        trigger.Enabled = false;
+        trigger.DisabledReason = reason;
+        trigger.UpdatedAt = time.GetUtcNow();
+        audit.RecordAction(Module, Entity, trigger.Id.ToString(), "auto-disable");
     }
 
     private static string Snapshot(Ticket t, HashSet<string> tags)

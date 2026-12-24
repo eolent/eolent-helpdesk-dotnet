@@ -207,6 +207,9 @@ public sealed class Ticket : ITenantScoped, IVersioned
     /// <summary>When the resolution is due, or null (PRD DU1).</summary>
     public DateTimeOffset? ResolutionDueAt { get; set; }
 
+    /// <summary>When the status last changed (PRD TR3), or null for a ticket from before this was kept (then the last change of the row stands in).</summary>
+    public DateTimeOffset? StatusChangedAt { get; set; }
+
     /// <summary>When the first public message from the support side was sent (PRD DU4), or null.</summary>
     public DateTimeOffset? FirstRespondedAt { get; set; }
 

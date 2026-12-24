@@ -10393,6 +10393,46 @@
                                   "null"
                                 ],
                                 "default": null
+                              },
+                              "time": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "due": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "default": null
+                                  },
+                                  "hours": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "default": null
+                                  },
+                                  "days": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "default": null
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false,
+                                "default": null
                               }
                             },
                             "additionalProperties": false
@@ -10552,7 +10592,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
+        "summary": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage, supportMessage or time), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text; a rule of the time event has a time part and no other does: {kind: beforeDue, due: firstResponse or resolution, hours: 1 to 10000 business hours}, {kind: waiting, days: 1 to 365} or {kind: solved, days: 1 to 365}, and it fires once per ticket) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
         "x-eolent-permission": "Helpdesk.Rules.Manage",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -10686,6 +10726,46 @@
                           "null"
                         ],
                         "default": null
+                      },
+                      "time": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "due": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null
+                          },
+                          "hours": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "default": null
+                          },
+                          "days": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "default": null
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "default": null
                       }
                     },
                     "additionalProperties": false,
@@ -10795,7 +10875,7 @@
         },
         "responses": {
           "201": {
-            "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
+            "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage, supportMessage or time), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text; a rule of the time event has a time part and no other does: {kind: beforeDue, due: firstResponse or resolution, hours: 1 to 10000 business hours}, {kind: waiting, days: 1 to 365} or {kind: solved, days: 1 to 365}, and it fires once per ticket) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10899,6 +10979,46 @@
                             "string",
                             "null"
                           ],
+                          "default": null
+                        },
+                        "time": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "due": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "hours": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "days": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false,
                           "default": null
                         }
                       },
@@ -11075,7 +11195,7 @@
             }
           },
           "409": {
-            "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
+            "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage, supportMessage or time), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text; a rule of the time event has a time part and no other does: {kind: beforeDue, due: firstResponse or resolution, hours: 1 to 10000 business hours}, {kind: waiting, days: 1 to 365} or {kind: solved, days: 1 to 365}, and it fires once per ticket) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11217,6 +11337,46 @@
                             "string",
                             "null"
                           ],
+                          "default": null
+                        },
+                        "time": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "due": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "hours": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "days": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false,
                           "default": null
                         }
                       },
@@ -11527,6 +11687,46 @@
                           "null"
                         ],
                         "default": null
+                      },
+                      "time": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "due": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null
+                          },
+                          "hours": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "default": null
+                          },
+                          "days": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "default": null
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "default": null
                       }
                     },
                     "additionalProperties": false
@@ -11734,6 +11934,46 @@
                             "string",
                             "null"
                           ],
+                          "default": null
+                        },
+                        "time": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "due": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "hours": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            },
+                            "days": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false,
                           "default": null
                         }
                       },

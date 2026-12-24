@@ -79,6 +79,12 @@ public interface ITicketStore
     /// <summary>The tenant's counter, tracked; null before the first ticket.</summary>
     Task<TicketCounter?> GetCounterAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The tracked tickets a time-based rule may fire for, after <paramref name="after"/> in id order (PRD TR3): not closed, not yet fired for by this trigger, and matching the part of the condition the database can
+    /// judge (the condition's time part says which time test applies). The caller judges the rest.
+    /// </summary>
+    Task<IReadOnlyList<Ticket>> FindForTimeRuleAsync(Guid triggerId, TimeRuleCandidates candidates, Guid? after, int limit, CancellationToken cancellationToken);
+
     /// <summary>Starts tracking a new ticket.</summary>
     void Add(Ticket ticket);
 
@@ -92,6 +98,13 @@ public interface ITicketStore
 /// <summary>The data of the events of a ticket: ids and codes only, never a subject, an address or a name (PRD M3).</summary>
 /// <param name="TicketId">The ticket.</param>
 public sealed record TicketEventData(Guid TicketId);
+
+/// <summary>The data of <c>helpdesk.ticket.due-reminder</c> (PRD DU3): which due time is near. Ids and codes only.</summary>
+/// <param name="TicketId">The ticket.</param>
+/// <param name="TriggerId">The time-based rule that fired.</param>
+/// <param name="Due"><c>firstResponse</c> or <c>resolution</c>.</param>
+/// <param name="DueAt">The due time.</param>
+public sealed record TicketDueReminderEventData(Guid TicketId, Guid TriggerId, string Due, DateTimeOffset DueAt);
 
 /// <summary>The data of <c>helpdesk.ticket.created</c>.</summary>
 /// <param name="TicketId">The ticket.</param>
@@ -143,6 +156,9 @@ public static class HelpdeskEvents
 
     /// <summary>A public message was added.</summary>
     public const string TicketReplied = "helpdesk.ticket.replied";
+
+    /// <summary>A time-based rule reminded of a due time (PRD DU3, TR3).</summary>
+    public const string TicketDueReminder = "helpdesk.ticket.due-reminder";
 }
 
 /// <summary>The ticket use cases (PRD T1, T2, T4, T7, X1, X2, X3).</summary>
@@ -485,6 +501,7 @@ public sealed class TicketService(
         var from = ticket.Status;
         var now = time.GetUtcNow();
         ticket.Status = status;
+        ticket.StatusChangedAt = now;
         ticket.UpdatedAt = now;
         if (status == TicketStatuses.Solved)
         {

@@ -71,6 +71,11 @@
       "displayName": "Manage triggers and rules"
     },
     {
+      "name": "Helpdesk.Rules.Run",
+      "displayName": "Start the time-based rules",
+      "parent": "Helpdesk.Rules.Manage"
+    },
+    {
       "name": "Helpdesk.Replies.Manage",
       "displayName": "Manage saved replies"
     },
@@ -259,13 +264,36 @@
       "description": "A public message was added; carries its direction and author kind, never its text."
     },
     {
+      "name": "helpdesk.ticket.due-reminder",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "A time-based rule reminded of a due time that is near and not met; carries the rule, which due time and when, never text."
+    },
+    {
       "name": "helpdesk.ticket.merged",
       "direction": "publishes",
       "entity": "Ticket",
       "description": "A ticket was merged into another ticket of the same requester."
     }
   ],
-  "jobs": [],
+  "jobs": [
+    {
+      "name": "Helpdesk.Rules.Run",
+      "displayName": "Run the time-based rules",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "perTenant",
+      "timeout": "PT5M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT1M"
+      },
+      "missedRuns": "runOnce",
+      "runPermission": "Helpdesk.Rules.Run"
+    }
+  ],
   "errors": [
     {
       "code": "Helpdesk.Tickets.StatusInvalid",
@@ -903,7 +931,7 @@
       "operationId": "helpdeskTriggersCreate",
       "method": "POST",
       "path": "/api/v1/helpdesk/triggers",
-      "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage or supportMessage), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
+      "description": "Make a trigger: a name (unique without regard to case, 409 when taken), an event (created, changed, requesterMessage, supportMessage or time), a condition (every property present must hold: status, priority, category, channel, teamId and tag are lists that hold when the ticket has any of the values; assigned is true or false; subjectContains is text; a rule of the time event has a time part and no other does: {kind: beforeDue, due: firstResponse or resolution, hours: 1 to 10000 business hours}, {kind: waiting, days: 1 to 365} or {kind: solved, days: 1 to 365}, and it fires once per ticket) and one to ten actions (setStatus, setPriority, setCategory, setTeam, setAssignee, setDue, addTag, removeTag, addNote, sendSavedReply, notify). Teams, users and saved replies must exist; a misspelled property is refused. The trigger is checked here, not when it runs.",
       "permission": "Helpdesk.Rules.Manage",
       "tenancy": "tenantScoped",
       "entity": "Trigger"

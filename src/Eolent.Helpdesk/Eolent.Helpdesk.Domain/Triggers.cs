@@ -20,8 +20,11 @@ public static class TriggerEvents
     /// <summary>Support wrote a public message.</summary>
     public const string SupportMessage = "supportMessage";
 
-    /// <summary>The events a client may choose today. The time event of the time-based rules (PRD TR3) comes with them.</summary>
-    public static readonly string[] Settable = [Created, Changed, RequesterMessage, SupportMessage];
+    /// <summary>The event of the time-based rules (PRD TR3): the job fires them, no change does. Their condition has a <c>time</c> part, and only theirs does.</summary>
+    public const string Time = "time";
+
+    /// <summary>The events a client may choose.</summary>
+    public static readonly string[] Settable = [Created, Changed, RequesterMessage, SupportMessage, Time];
 }
 
 /// <summary>
