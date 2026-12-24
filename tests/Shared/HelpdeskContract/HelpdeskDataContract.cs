@@ -473,6 +473,54 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "TR3")]
+    public async Task The_candidates_of_a_time_rule_are_found_in_the_database_without_those_it_fired_for()
+    {
+        await using var host = NewHost();
+        var now = DateTimeOffset.UtcNow;
+        var trigger = Guid.NewGuid();
+        Ticket Make(long number, string status, Action<Ticket>? set = null)
+        {
+            var t = new Ticket { Id = Guid.NewGuid(), Number = number, Subject = "s", RequesterKind = "person", RequesterId = Guid.NewGuid(), Status = status, Token = "tok" + number, Channel = "api", CreatedAt = now, UpdatedAt = now, LastMessageAt = now };
+            set?.Invoke(t);
+            return t;
+        }
+
+        var waiting = Make(1, "waitingForRequester", static t => t.StatusChangedAt = DateTimeOffset.UtcNow.AddDays(-3));
+        var waitingOldRow = Make(2, "waitingForRequester", static t => t.UpdatedAt = DateTimeOffset.UtcNow.AddDays(-3));
+        var waitingNew = Make(3, "waitingForRequester", static t => t.StatusChangedAt = DateTimeOffset.UtcNow.AddHours(-1));
+        var solved = Make(4, "solved", static t => t.SolvedAt = DateTimeOffset.UtcNow.AddDays(-3));
+        var near = Make(5, "open", static t => t.ResolutionDueAt = DateTimeOffset.UtcNow.AddHours(2));
+        var answered = Make(6, "open", static t =>
+        {
+            t.FirstResponseDueAt = DateTimeOffset.UtcNow.AddHours(2);
+            t.FirstRespondedAt = DateTimeOffset.UtcNow;
+        });
+        var firstDue = Make(7, "new", static t => t.FirstResponseDueAt = DateTimeOffset.UtcNow.AddHours(2));
+        var fired = Make(8, "waitingForRequester", static t => t.StatusChangedAt = DateTimeOffset.UtcNow.AddDays(-3));
+        await InMailAsync(host, TenantA, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Ticket>().AddRange(waiting, waitingOldRow, waitingNew, solved, near, answered, firstDue, fired);
+            context.Set<TriggerFiring>().Add(new TriggerFiring { Id = Guid.NewGuid(), TriggerId = trigger, TicketId = fired.Id, FiringKey = "time", FiredAt = now });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        async Task<string> FindAsync(TriggerCondition condition) => await InMailAsync<string>(host, TenantA, async sp
+            => string.Join(',', (await new EfTicketStore(sp.GetRequiredService<EolentDbContext>()).FindForTimeRuleAsync(trigger, new TimeRuleCandidates(condition, DateTimeOffset.UtcNow), null, 50, CancellationToken.None)).Select(static t => t.Number).Order()));
+
+        Assert.Equal("1,2", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+        Assert.Equal("4", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.Solved, Days: 1))));
+        Assert.Equal("5", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.BeforeDue, "resolution", 4))));
+        Assert.Equal("7", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.BeforeDue, "firstResponse", 4))));
+        Assert.Equal("1,2", await FindAsync(new TriggerCondition(Priority: ["normal"], Channel: ["api"], Assigned: false, Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+        Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(Priority: ["high"], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+        Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(Category: ["question"], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+        Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(TeamId: [Guid.NewGuid()], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+    }
+
+    [Fact]
     [Trait("requirement", "TR2")]
     public async Task A_trigger_fires_once_per_ticket_and_key()
     {

@@ -18,6 +18,73 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
     public Task<Ticket?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<Ticket>().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Ticket>> FindForTimeRuleAsync(Guid triggerId, TimeRuleCandidates candidates, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        var c = candidates.Condition;
+        var time = c.Time!;
+        var now = candidates.Now;
+        var query = context.Set<Ticket>().Where(t => t.Status != TicketStatuses.Closed && !context.Set<TriggerFiring>().Any(f => f.TriggerId == triggerId && f.TicketId == t.Id));
+        switch (time.Kind)
+        {
+            case TimeKinds.BeforeDue:
+                var horizon = now.AddDays(TimeRuleHorizonDays);
+                query = query.Where(t => t.Status != TicketStatuses.Solved);
+                query = time.Due == "firstResponse"
+                    ? query.Where(t => t.FirstRespondedAt == null && t.FirstResponseDueAt > now && t.FirstResponseDueAt <= horizon)
+                    : query.Where(t => t.ResolutionDueAt > now && t.ResolutionDueAt <= horizon);
+                break;
+            case TimeKinds.Waiting:
+                var waitingBefore = now.AddDays(-time.Days!.Value);
+                query = query.Where(t => t.Status == TicketStatuses.WaitingForRequester && (t.StatusChangedAt ?? t.UpdatedAt) <= waitingBefore);
+                break;
+            default:
+                var solvedBefore = now.AddDays(-time.Days!.Value);
+                query = query.Where(t => t.Status == TicketStatuses.Solved && (t.SolvedAt ?? t.StatusChangedAt ?? t.UpdatedAt) <= solvedBefore);
+                break;
+        }
+
+        if (c.Status is { } statuses)
+        {
+            query = query.Where(t => statuses.Contains(t.Status));
+        }
+
+        if (c.Priority is { } priorities)
+        {
+            query = query.Where(t => priorities.Contains(t.Priority));
+        }
+
+        if (c.Channel is { } channels)
+        {
+            query = query.Where(t => channels.Contains(t.Channel));
+        }
+
+        if (c.Category is { } categories)
+        {
+            query = query.Where(t => t.Category != null && categories.Contains(t.Category));
+        }
+
+        if (c.TeamId is { } teams)
+        {
+            query = query.Where(t => t.TeamId != null && teams.Contains(t.TeamId.Value));
+        }
+
+        if (c.Assigned is { } assigned)
+        {
+            query = query.Where(t => (t.AssigneeId != null) == assigned);
+        }
+
+        if (after is { } cursor)
+        {
+            query = query.Where(t => t.Id.CompareTo(cursor) > 0);
+        }
+
+        return await query.OrderBy(static t => t.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>How far ahead a "before a due time" rule looks for due times; business hours can stretch a few hours over a long closed stretch.</summary>
+    public const int TimeRuleHorizonDays = 60;
+
+    /// <inheritdoc />
     public async Task<TicketPage> ListAsync(TicketFilter filter, int limit, TicketPosition? after, CancellationToken cancellationToken)
     {
         var items = Filter(filter).AsNoTracking();

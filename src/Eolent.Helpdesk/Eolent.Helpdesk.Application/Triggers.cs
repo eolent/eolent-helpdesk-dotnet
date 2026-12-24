@@ -25,6 +25,7 @@ namespace Eolent.Helpdesk.Application;
 /// <param name="Assigned">True: the ticket has an assignee; false: it has none.</param>
 /// <param name="Tag">The ticket has any of these tags (without regard to case).</param>
 /// <param name="SubjectContains">The subject contains this text (without regard to case).</param>
+/// <param name="Time">The time test of a time-based rule (PRD TR3); only the triggers of the <c>time</c> event have one.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TriggerCondition(
     IReadOnlyList<string>? Status = null,
@@ -34,7 +35,37 @@ public sealed record TriggerCondition(
     IReadOnlyList<Guid>? TeamId = null,
     bool? Assigned = null,
     IReadOnlyList<string>? Tag = null,
-    string? SubjectContains = null);
+    string? SubjectContains = null,
+    TimeCondition? Time = null);
+
+/// <summary>The kinds of time test of a time-based rule (PRD TR3).</summary>
+public static class TimeKinds
+{
+    /// <summary>The ticket is within <c>hours</c> business hours of a due time that is not met (<c>due</c>: firstResponse or resolution).</summary>
+    public const string BeforeDue = "beforeDue";
+
+    /// <summary>The ticket has been in <c>waitingForRequester</c> for <c>days</c> days.</summary>
+    public const string Waiting = "waiting";
+
+    /// <summary>The ticket has been <c>solved</c> for <c>days</c> days.</summary>
+    public const string Solved = "solved";
+
+    /// <summary>The kinds.</summary>
+    public static readonly string[] All = [BeforeDue, Waiting, Solved];
+}
+
+/// <summary>The time part of the condition of a time-based rule (PRD TR3): <c>kind</c> with its <c>due</c> and <c>hours</c> (beforeDue) or <c>days</c> (waiting, solved).</summary>
+/// <param name="Kind">See <see cref="TimeKinds"/>.</param>
+/// <param name="Due"><c>firstResponse</c> or <c>resolution</c>, for <c>beforeDue</c> only.</param>
+/// <param name="Hours">1 to 10000 business hours of the ticket's team (round the clock without opening hours), for <c>beforeDue</c> only.</param>
+/// <param name="Days">1 to 365 calendar days, for <c>waiting</c> and <c>solved</c> only.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TimeCondition(string? Kind, string? Due = null, int? Hours = null, int? Days = null);
+
+/// <summary>What <see cref="ITicketStore.FindForTimeRuleAsync"/> looks for.</summary>
+/// <param name="Condition">The condition of the rule; its <c>Time</c> is set.</param>
+/// <param name="Now">The time of the run.</param>
+public sealed record TimeRuleCandidates(TriggerCondition Condition, DateTimeOffset Now);
 
 /// <summary>The kinds of action a trigger has (PRD TR1).</summary>
 public static class TriggerActionTypes
@@ -164,6 +195,10 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
     private const string Entity = "Trigger";
     private const int NameLength = 100;
     private const int MaxItems = 20;
+    private const int MaxHours = 10000;
+    private const int MaxDays = 365;
+    private const string DueFirstResponse = "firstResponse";
+    private const string DueResolution = "resolution";
     private const int TextLength = 1000;
     private const int ConditionColumn = 2000;
     private const int ActionsColumn = 4000;
@@ -195,6 +230,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
         var name = CheckName(request.Name);
         var ev = CheckEvent(request.Event);
         var condition = await CheckConditionAsync(request.Condition ?? new TriggerCondition(), cancellationToken).ConfigureAwait(false);
+        CheckPair(ev, condition);
         var actions = await CheckActionsAsync(request.Actions, cancellationToken).ConfigureAwait(false);
         if (await store.NameTakenAsync(name.ToLowerInvariant(), null, cancellationToken).ConfigureAwait(false))
         {
@@ -270,6 +306,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
             trigger.DisabledReason = null;
         }
 
+        CheckPair(trigger.Event, trigger.Condition);
         trigger.UpdatedAt = time.GetUtcNow();
         audit.RecordAction(Module, Entity, trigger.Id.ToString(), "update");
         if (enabledChanged)
@@ -339,8 +376,34 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
             await RequireTeamAsync(team, "condition.teamId", false, cancellationToken).ConfigureAwait(false);
         }
 
+        if (clean.Time is { } timePart)
+        {
+            clean = clean with { Time = CheckTime(timePart) };
+        }
+
         var json = JsonSerializer.Serialize(clean, Json);
         return json.Length > ConditionColumn ? throw new EolentValidationException([ValidationItem.Invalid("condition")]) : json;
+    }
+
+    private static TimeCondition CheckTime(TimeCondition t)
+    {
+        var valid = t.Kind switch
+        {
+            TimeKinds.BeforeDue => t.Due is DueFirstResponse or DueResolution && t.Hours is >= 1 and <= MaxHours && t.Days is null,
+            TimeKinds.Waiting or TimeKinds.Solved => t.Days is >= 1 and <= MaxDays && t.Due is null && t.Hours is null,
+            _ => false,
+        };
+        return valid ? t : throw new EolentValidationException([ValidationItem.Invalid("condition.time")]);
+    }
+
+    /// <summary>Checks that a time-based rule has a time condition and no other trigger has one (PRD TR3).</summary>
+    private static void CheckPair(string ev, string conditionJson)
+    {
+        var hasTime = JsonSerializer.Deserialize<TriggerCondition>(conditionJson, Json)?.Time is not null;
+        if (hasTime != (ev == TriggerEvents.Time))
+        {
+            throw new EolentValidationException([ValidationItem.Invalid(ev == TriggerEvents.Time ? "condition.time" : "event")]);
+        }
     }
 
     private async Task RequireTeamAsync(Guid team, string name, bool active, CancellationToken cancellationToken)

@@ -3,6 +3,7 @@ using Eolent.Helpdesk.Application;
 using Eolent.Helpdesk.Contracts;
 using Eolent.Helpdesk.Infrastructure;
 using Eolent.Kernel.Data;
+using Eolent.Kernel.Jobs;
 using Eolent.Kernel.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -43,6 +44,8 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<TriggerService>();
         services.TryAddScoped<ChangeOrigin>();
         services.TryAddScoped<TriggerEngine>();
+        services.TryAddScoped<TimeRuleService>();
+        services.AddEolentJob<RulesJob>(RulesJob.Name);
         services.TryAddScoped<ITriggerRunner>(static sp => sp.GetRequiredService<TriggerEngine>());
         services.TryAddScoped(static sp => new Lazy<ITriggerRunner>(() => sp.GetRequiredService<ITriggerRunner>()));
         services.TryAddScoped<ITeamStore, EfTeamStore>();
