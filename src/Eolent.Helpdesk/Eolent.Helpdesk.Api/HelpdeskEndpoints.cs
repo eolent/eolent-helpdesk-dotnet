@@ -70,7 +70,7 @@ public sealed record TagListResponse(IReadOnlyList<string> Items);
 public sealed record LinkListResponse(IReadOnlyList<LinkResponse> Items);
 
 /// <summary>One change of a ticket.</summary>
-public sealed record TicketChangeResponse(string Field, string? From, string? To, DateTimeOffset At, Guid? By, string Source);
+public sealed record TicketChangeResponse(string Field, string? From, string? To, DateTimeOffset At, Guid? By, string Source, Guid? TriggerId = null);
 
 /// <summary>The history of a ticket.</summary>
 public sealed record TicketHistoryResponse(IReadOnlyList<TicketChangeResponse> Items);
@@ -1074,7 +1074,7 @@ public static class HelpdeskEndpoints
     {
         var ticket = await service.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
         var items = await service.HistoryAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new TicketHistoryResponse([.. items.Select(static c => new TicketChangeResponse(c.Field, c.FromValue, c.ToValue, c.ChangedAt, c.ChangedBy, c.Source))]));
+        return Results.Json(new TicketHistoryResponse([.. items.Select(static c => new TicketChangeResponse(c.Field, c.FromValue, c.ToValue, c.ChangedAt, c.ChangedBy, c.Source, c.TriggerId))]));
     }
 
     private static async Task<IResult> ListTicketsAsync(HttpContext context, TicketService service, ListCursorCodec codec, TimeProvider time)

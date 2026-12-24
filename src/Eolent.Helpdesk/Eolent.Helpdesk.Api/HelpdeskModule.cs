@@ -41,6 +41,10 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<TagService>();
         services.TryAddScoped<ITriggerStore, EfTriggerStore>();
         services.TryAddScoped<TriggerService>();
+        services.TryAddScoped<ChangeOrigin>();
+        services.TryAddScoped<TriggerEngine>();
+        services.TryAddScoped<ITriggerRunner>(static sp => sp.GetRequiredService<TriggerEngine>());
+        services.TryAddScoped(static sp => new Lazy<ITriggerRunner>(() => sp.GetRequiredService<ITriggerRunner>()));
         services.TryAddScoped<ITeamStore, EfTeamStore>();
         services.TryAddScoped<ISavedReplyStore, EfSavedReplyStore>();
         services.TryAddScoped<SavedReplyService>();

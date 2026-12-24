@@ -74,3 +74,28 @@ public sealed class Trigger : ITenantScoped, IVersioned
     [AuditIgnore]
     public DateTimeOffset UpdatedAt { get; set; }
 }
+
+/// <summary>
+/// A trigger that ran for a ticket and an event (PRD TR2, ERD TriggerFiring). Written once. The unique index on trigger, ticket and key makes a trigger fire once per ticket and event, and
+/// a time-based rule once per condition (PRD TR3), whatever repeats the work.
+/// </summary>
+public sealed class TriggerFiring : ITenantScoped
+{
+    /// <summary>The identifier.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>The tenant.</summary>
+    public Guid TenantId { get; set; }
+
+    /// <summary>The trigger.</summary>
+    public Guid TriggerId { get; set; }
+
+    /// <summary>The ticket.</summary>
+    public Guid TicketId { get; set; }
+
+    /// <summary>The event it fired for: <c>created</c>, the id of a message, or a fresh id for a change; a chained run adds its depth.</summary>
+    public string FiringKey { get; set; } = string.Empty;
+
+    /// <summary>When it fired.</summary>
+    public DateTimeOffset FiredAt { get; set; }
+}

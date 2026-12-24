@@ -158,6 +158,8 @@ public sealed class TicketService(
     IOutbox outbox,
     IAuditTrail audit,
     IIdGenerator ids,
+    ChangeOrigin origin,
+    Lazy<ITriggerRunner> triggers,
     TimeProvider time) : IHelpdesk
 {
     /// <summary>The names a ticket patch may carry.</summary>
@@ -294,6 +296,7 @@ public sealed class TicketService(
         }
 
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Created, cancellationToken).ConfigureAwait(false);
+        await triggers.Value.RunAsync(ticket, TriggerEvents.Created, "created", null, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
 
@@ -319,6 +322,22 @@ public sealed class TicketService(
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(patch);
         RefuseClosed(ticket);
+        if (await ApplyPatchAsync(ticket, patch, cancellationToken).ConfigureAwait(false))
+        {
+            await triggers.Value.RunAsync(ticket, TriggerEvents.Changed, "changed:" + ids.NewId().ToString("N"), null, cancellationToken).ConfigureAwait(false);
+        }
+
+        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Applies a merge patch to a ticket in the caller's unit of work, without committing and without running triggers: the checks, the change rows, the events, the service levels and the audit entry (PRD T4).
+    /// Returns whether anything changed. The caller has checked that the ticket is not closed.
+    /// </summary>
+    public async Task<bool> ApplyPatchAsync(Ticket ticket, MergePatch patch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(patch);
         var subject = patch.Has("subject") ? CheckSubject(patch.Apply("subject", ticket.Subject)) : ticket.Subject;
         var priority = patch.Has("priority") ? CheckPriority(patch.Apply("priority", ticket.Priority)) ?? throw new EolentValidationException([ValidationItem.Invalid("priority")]) : ticket.Priority;
         var category = patch.Has("category")
@@ -394,6 +413,7 @@ public sealed class TicketService(
         }
 
         var priorityChanged = priority != ticket.Priority;
+        var subjectChanged = subject != ticket.Subject;
         ticket.TeamId = team;
         ticket.FirstResponseDueAt = firstDue;
         ticket.ResolutionDueAt = resolutionDue;
@@ -420,7 +440,7 @@ public sealed class TicketService(
         }
 
         audit.RecordAction(Module, Entity, ticket.Id.ToString(), "update");
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return changes.Count > 0 || subjectChanged;
     }
 
     /// <summary>
@@ -440,10 +460,18 @@ public sealed class TicketService(
             return;
         }
 
+        await ApplyStatusChangeAsync(ticket, status, cancellationToken).ConfigureAwait(false);
+        await triggers.Value.RunAsync(ticket, TriggerEvents.Changed, "changed:" + ids.NewId().ToString("N"), null, cancellationToken).ConfigureAwait(false);
+        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The whole of a status change without committing and without running triggers: <see cref="ApplyStatus"/>, the measured business time and the service levels. The caller has checked the status.</summary>
+    public async Task ApplyStatusChangeAsync(Ticket ticket, string status, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
         ApplyStatus(ticket, status);
         await MeasureBusinessAsync(ticket, false, status == TicketStatuses.Solved || ticket.ResolutionSeconds is null, cancellationToken).ConfigureAwait(false);
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Status, cancellationToken).ConfigureAwait(false);
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -583,8 +611,9 @@ public sealed class TicketService(
         FromValue = from,
         ToValue = to,
         ChangedAt = time.GetUtcNow(),
-        ChangedBy = callers.Current?.Id,
-        Source = ChangeSources.User,
+        ChangedBy = origin.TriggerId is null ? callers.Current?.Id : null,
+        TriggerId = origin.TriggerId,
+        Source = origin.Source,
     };
 
     private async Task<bool> IsActiveUserAsync(Guid id, CancellationToken cancellationToken)
