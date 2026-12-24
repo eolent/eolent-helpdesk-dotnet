@@ -130,6 +130,13 @@ public sealed class TriggerTests
         Assert.Equal("high", body.GetProperty("actions")[0].GetProperty("value").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, url, "{\"event\":\"time\"}")).StatusCode);
 
+        // A deactivated team is no place to send tickets or notify, but a condition may still name it.
+        var old = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Old" }))).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(ann, "/api/v1/helpdesk/teams/" + old, "{\"active\":false}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, url, "{\"actions\":[{\"type\":\"setTeam\",\"teamId\":\"" + old + "\"}]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(ann, url, "{\"actions\":[{\"type\":\"notify\",\"teamId\":\"" + old + "\",\"text\":\"x\"}]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(ann, url, "{\"condition\":{\"teamId\":[\"" + old + "\"]}}")).StatusCode);
+
         var audit = string.Concat((await host.OutboxAsync()).Select(static m => m.Json));
         Assert.Contains("\"disable\"", audit, StringComparison.Ordinal);
         Assert.Contains("\"enable\"", audit, StringComparison.Ordinal);

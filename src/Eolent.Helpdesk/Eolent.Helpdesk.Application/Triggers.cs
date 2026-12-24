@@ -327,16 +327,17 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
 
         foreach (var team in clean.TeamId ?? [])
         {
-            await RequireTeamAsync(team, "condition.teamId", cancellationToken).ConfigureAwait(false);
+            await RequireTeamAsync(team, "condition.teamId", false, cancellationToken).ConfigureAwait(false);
         }
 
         var json = JsonSerializer.Serialize(clean, Json);
         return json.Length > ConditionColumn ? throw new EolentValidationException([ValidationItem.Invalid("condition")]) : json;
     }
 
-    private async Task RequireTeamAsync(Guid team, string name, CancellationToken cancellationToken)
+    private async Task RequireTeamAsync(Guid team, string name, bool active, CancellationToken cancellationToken)
     {
-        if (team == Guid.Empty || await teams.GetAsync(team, cancellationToken).ConfigureAwait(false) is null)
+        // A condition may name a team that was deactivated since (tickets keep it); an action only sends tickets to a team that takes them.
+        if (team == Guid.Empty || await teams.GetAsync(team, cancellationToken).ConfigureAwait(false) is not { } found || (active && !found.Active))
         {
             throw new EolentValidationException([ValidationItem.Invalid(name)]);
         }
@@ -373,7 +374,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
             case TriggerActionTypes.SetTeam:
                 if (action.TeamId is { } team)
                 {
-                    await RequireTeamAsync(team, "actions.teamId", cancellationToken).ConfigureAwait(false);
+                    await RequireTeamAsync(team, "actions.teamId", true, cancellationToken).ConfigureAwait(false);
                 }
 
                 return new TriggerAction(type, TeamId: action.TeamId);
@@ -405,7 +406,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
 
                 if (action.TeamId is { } notifyTeam)
                 {
-                    await RequireTeamAsync(notifyTeam, "actions.teamId", cancellationToken).ConfigureAwait(false);
+                    await RequireTeamAsync(notifyTeam, "actions.teamId", true, cancellationToken).ConfigureAwait(false);
                     return new TriggerAction(type, TeamId: notifyTeam, Text: CheckText(action.Text));
                 }
 
