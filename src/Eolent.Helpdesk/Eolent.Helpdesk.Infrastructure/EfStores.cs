@@ -27,11 +27,11 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
         switch (time.Kind)
         {
             case TimeKinds.BeforeDue:
-                var horizon = now.AddDays(TimeRuleHorizonDays);
+                // The database prunes only on what business time cannot change: a due time still ahead. The business hours left are judged by the caller.
                 query = query.Where(t => t.Status != TicketStatuses.Solved);
                 query = time.Due == "firstResponse"
-                    ? query.Where(t => t.FirstRespondedAt == null && t.FirstResponseDueAt > now && t.FirstResponseDueAt <= horizon)
-                    : query.Where(t => t.ResolutionDueAt > now && t.ResolutionDueAt <= horizon);
+                    ? query.Where(t => t.FirstRespondedAt == null && t.FirstResponseDueAt > now)
+                    : query.Where(t => t.ResolutionDueAt > now);
                 break;
             case TimeKinds.Waiting:
                 var waitingBefore = now.AddDays(-time.Days!.Value);
@@ -80,9 +80,6 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
 
         return await query.OrderBy(static t => t.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>How far ahead a "before a due time" rule looks for due times; business hours can stretch a few hours over a long closed stretch.</summary>
-    public const int TimeRuleHorizonDays = 60;
 
     /// <inheritdoc />
     public async Task<TicketPage> ListAsync(TicketFilter filter, int limit, TicketPosition? after, CancellationToken cancellationToken)

@@ -497,11 +497,12 @@ public abstract class HelpdeskDataContract
             t.FirstRespondedAt = DateTimeOffset.UtcNow;
         });
         var firstDue = Make(7, "new", static t => t.FirstResponseDueAt = DateTimeOffset.UtcNow.AddHours(2));
+        var far = Make(9, "open", static t => t.ResolutionDueAt = DateTimeOffset.UtcNow.AddDays(90));
         var fired = Make(8, "waitingForRequester", static t => t.StatusChangedAt = DateTimeOffset.UtcNow.AddDays(-3));
         await InMailAsync(host, TenantA, async sp =>
         {
             var context = sp.GetRequiredService<EolentDbContext>();
-            context.Set<Ticket>().AddRange(waiting, waitingOldRow, waitingNew, solved, near, answered, firstDue, fired);
+            context.Set<Ticket>().AddRange(waiting, waitingOldRow, waitingNew, solved, near, answered, firstDue, fired, far);
             context.Set<TriggerFiring>().Add(new TriggerFiring { Id = Guid.NewGuid(), TriggerId = trigger, TicketId = fired.Id, FiringKey = "time", FiredAt = now });
             await context.SaveChangesAsync();
             return 0;
@@ -512,7 +513,7 @@ public abstract class HelpdeskDataContract
 
         Assert.Equal("1,2", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
         Assert.Equal("4", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.Solved, Days: 1))));
-        Assert.Equal("5", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.BeforeDue, "resolution", 4))));
+        Assert.Equal("5,9", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.BeforeDue, "resolution", 4))));
         Assert.Equal("7", await FindAsync(new TriggerCondition(Time: new TimeCondition(TimeKinds.BeforeDue, "firstResponse", 4))));
         Assert.Equal("1,2", await FindAsync(new TriggerCondition(Priority: ["normal"], Channel: ["api"], Assigned: false, Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
         Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(Priority: ["high"], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));

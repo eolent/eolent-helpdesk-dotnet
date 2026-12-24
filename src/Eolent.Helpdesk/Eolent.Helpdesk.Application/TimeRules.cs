@@ -24,8 +24,11 @@ public sealed class TimeRuleService(
     IAuditTrail audit,
     TimeProvider time)
 {
-    /// <summary>The most tickets one rule looks at in one run; the next run goes on with the rest.</summary>
-    public const int MaxPerRun = 1000;
+    /// <summary>The most times one rule fires in one run; the next run goes on with the rest.</summary>
+    public const int MaxFiredPerRun = 1000;
+
+    /// <summary>The most tickets one rule looks at in one run, fired for or not (a "before a due time" rule looks at tickets whose due time is still far off).</summary>
+    public const int MaxScannedPerRun = 10000;
 
     private const int Page = 200;
     private const string Module = "helpdesk";
@@ -71,9 +74,9 @@ public sealed class TimeRuleService(
         var seen = 0;
         var fired = 0;
         Guid? after = null;
-        while (seen < MaxPerRun && trigger.Enabled)
+        while (seen < MaxScannedPerRun && fired < MaxFiredPerRun && trigger.Enabled)
         {
-            var page = await tickets.FindForTimeRuleAsync(trigger.Id, candidates, after, Math.Min(Page, MaxPerRun - seen), cancellationToken).ConfigureAwait(false);
+            var page = await tickets.FindForTimeRuleAsync(trigger.Id, candidates, after, Page, cancellationToken).ConfigureAwait(false);
             if (page.Count == 0)
             {
                 break;
@@ -81,14 +84,15 @@ public sealed class TimeRuleService(
 
             foreach (var ticket in page)
             {
-                if (!trigger.Enabled)
+                if (!trigger.Enabled || fired >= MaxFiredPerRun)
                 {
                     break;
                 }
 
                 if (await DueAsync(condition.Time!, ticket, now, cancellationToken).ConfigureAwait(false) && await engine.RunTimeRuleAsync(trigger, condition, ticket, cancellationToken).ConfigureAwait(false))
                 {
-                    if (condition.Time!.Kind == TimeKinds.BeforeDue)
+                    // A rule an action switched off (the ticket refused it) reminds of nothing.
+                    if (condition.Time!.Kind == TimeKinds.BeforeDue && trigger.Enabled)
                     {
                         var due = condition.Time.Due == "firstResponse" ? ticket.FirstResponseDueAt : ticket.ResolutionDueAt;
                         outbox.Publish(HelpdeskEvents.TicketDueReminder, new TicketDueReminderEventData(ticket.Id, trigger.Id, condition.Time.Due!, due!.Value), ticket.Id.ToString());
