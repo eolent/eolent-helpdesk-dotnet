@@ -110,4 +110,4 @@ jobs:
         with:
           node-version: 22
       - name: "Helpdesk (the allowed list is what the plan has not built yet)"
-        run: node hub/scripts/requirements-check.mjs hub/docs/prd/helpdesk.md tests/Eolent.Helpdesk.Tests tests/Shared/HelpdeskContract --module helpdesk --fail-on-missing --allow-missing T9,M4,CH6,CH7,PO1,PO2,PO3,PO4,AS1,AS2,AS3,AS4,AS5,TR1,TR2,TR3,DU5,KB3,KB4,SR1,TE2,SA1,R1,R2,R3,R5,Q1,Q2,Q3,Q4,Q5,Q6,Q7,D1,D2,D3,K1,K2,K3,K4
+        run: node hub/scripts/requirements-check.mjs hub/docs/prd/helpdesk.md tests/Eolent.Helpdesk.Tests tests/Shared/HelpdeskContract --module helpdesk --fail-on-missing --allow-missing T9,M4,CH6,CH7,PO1,PO2,PO3,PO4,AS1,AS2,AS3,AS4,AS5,TR1,TR2,TR3,DU5,SR1,TE2,SA1,R1,R2,R3,R5,Q1,Q2,Q3,Q4,Q5,Q6,Q7,D1,D2,D3,K1,K2,K3,K4

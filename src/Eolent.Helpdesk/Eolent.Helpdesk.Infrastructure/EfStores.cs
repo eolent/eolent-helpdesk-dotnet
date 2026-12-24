@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Helpdesk.Application;
@@ -417,6 +418,69 @@ public sealed class EfArticleStore(EolentDbContext context) : IArticleStore
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        var articles = context.Set<Article>().AsNoTracking().Where(static a => a.State == ArticleStates.Published);
+        if (visibilities is not null)
+        {
+            var allowed = visibilities.ToList();
+            articles = articles.Where(a => allowed.Contains(a.Visibility));
+        }
+
+        // Any of the words: an OR built by hand, since a list of words in the database cannot be searched with Contains of a column.
+        var parameter = Expression.Parameter(typeof(Article), "a");
+        var search = Expression.Property(parameter, nameof(Article.SearchText));
+        var notNull = Expression.NotEqual(search, Expression.Constant(null, typeof(string)));
+        var contains = typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!;
+        Expression? any = null;
+        foreach (var term in terms)
+        {
+            var one = Expression.Call(search, contains, Expression.Constant(term));
+            any = any is null ? one : Expression.OrElse(any, one);
+        }
+
+        if (any is null)
+        {
+            return [];
+        }
+
+        var predicate = Expression.Lambda<Func<Article, bool>>(Expression.AndAlso(notNull, any), parameter);
+        return await articles.Where(predicate).OrderBy(static a => a.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task CountAsync(Guid articleId, ArticleCounter counter, CancellationToken cancellationToken)
+    {
+        if (context.Database.IsRelational())
+        {
+            // One statement in the database: no lost count when two readers come at once, and the row's version stays, so an editor's change does not conflict.
+            var rows = context.Set<Article>().Where(a => a.Id == articleId);
+            _ = counter switch
+            {
+                ArticleCounter.Views => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.Views, a => a.Views + 1), cancellationToken).ConfigureAwait(false),
+                ArticleCounter.HelpfulYes => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.HelpfulYes, a => a.HelpfulYes + 1), cancellationToken).ConfigureAwait(false),
+                _ => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.HelpfulNo, a => a.HelpfulNo + 1), cancellationToken).ConfigureAwait(false),
+            };
+            return;
+        }
+
+        var article = await context.Set<Article>().SingleAsync(a => a.Id == articleId, cancellationToken).ConfigureAwait(false);
+        switch (counter)
+        {
+            case ArticleCounter.Views:
+                article.Views++;
+                break;
+            case ArticleCounter.HelpfulYes:
+                article.HelpfulYes++;
+                break;
+            default:
+                article.HelpfulNo++;
+                break;
+        }
     }
 
     /// <inheritdoc />

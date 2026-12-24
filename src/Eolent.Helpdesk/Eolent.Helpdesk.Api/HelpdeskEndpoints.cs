@@ -91,7 +91,7 @@ public sealed record ArticleCategoryResponse(Guid Id, IReadOnlyDictionary<string
 public sealed record ArticleCategoryListResponse(IReadOnlyList<ArticleCategoryResponse> Items);
 
 /// <summary>An article as the caller sees it; <c>body</c> is absent in a list (PRD KB1, KB2).</summary>
-public sealed record ArticleResponse(Guid Id, Guid CategoryId, string Slug, string Language, string Visibility, string State, string Title, string? Body, DateTimeOffset? PublishedAt, Guid? PublishedBy, bool HasDraftChanges, string Version, DateTimeOffset CreatedAt);
+public sealed record ArticleResponse(Guid Id, Guid CategoryId, string Slug, string Language, string Visibility, string State, string Title, string? Body, DateTimeOffset? PublishedAt, Guid? PublishedBy, bool HasDraftChanges, int Views, int HelpfulYes, int HelpfulNo, string Version, DateTimeOffset CreatedAt);
 
 /// <summary>The articles that match, at most 100.</summary>
 public sealed record ArticleListResponse(IReadOnlyList<ArticleResponse> Items);
@@ -346,6 +346,14 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .EmitsETag()
             .Produces<ArticleResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/articles/suggestions", (Func<HttpContext, ArticleService, Task<IResult>>)SuggestArticlesAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesSuggest", Tenancy.TenantScoped, "Article", "Up to five articles the caller may read that fit a text, the best fit first, without their text (PRD KB3): subject and text hold what a requester writes when opening a ticket, language puts that language first. Nothing is stored.")
+            .Produces<ArticleListResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/article-suggestions", (Func<string, HttpContext, TicketService, MessageService, ArticleService, Task<IResult>>)SuggestForTicketAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsArticleSuggestions", Tenancy.TenantScoped, "Article", "Up to five articles the caller may read that fit the subject and the first public message of a ticket, the best fit first, without their text (PRD KB3). language puts that language first. Nothing is stored.")
+            .Produces<ArticleListResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/articles/{articleId}", (Func<string, HttpContext, ArticleService, Task<IResult>>)GetArticleAsync)
             .RequireAuthenticatedCaller()
             .EolentOperation(Module, "helpdeskArticlesGet", Tenancy.TenantScoped, "Article", "One article with its text; 404 for one the caller may not read. A reader sees the published version; a manager the working copy, or the published version with view=published.")
@@ -378,6 +386,15 @@ public static class HelpdeskEndpoints
             .RequiresIfMatch()
             .EmitsETag()
             .Produces<ArticleResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/articles/{articleId}/actions/opened", (Func<string, HttpContext, ArticleService, Task<IResult>>)ArticleOpenedAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesOpened", Tenancy.TenantScoped, "Article", "Count that the caller opened a published article (PRD KB4); 404 for a draft or an article the caller may not read. It changes no other property, so it needs no If-Match and never conflicts with an editor.")
+            .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/helpdesk/articles/{articleId}/actions/rate", (Func<string, HttpContext, ArticleService, Task<IResult>>)RateArticleAsync)
+            .RequireAuthenticatedCaller()
+            .EolentOperation(Module, "helpdeskArticlesRate", Tenancy.TenantScoped, "Article", "Count the caller's answer to \"was this helpful?\" (helpful: true or false) on a published article (PRD KB4); 404 for a draft or an article the caller may not read. An answer is a signal, not a vote: a caller who answers twice counts twice.")
+            .Accepts<RateArticle>("application/json")
+            .Produces(StatusCodes.Status204NoContent);
         endpoints.MapGet("/api/v1/helpdesk/articles/{articleId}/versions", (Func<string, HttpContext, ArticleService, Task<IResult>>)ListArticleVersionsAsync)
             .RequirePermission("Helpdesk.Articles.Manage")
             .EolentOperation(Module, "helpdeskArticlesVersions", Tenancy.TenantScoped, "Article", "The published versions of an article, newest first, with who published each and when.")
@@ -581,7 +598,7 @@ public static class HelpdeskEndpoints
 
     private static ArticleCategoryResponse Show(ArticleCategory c) => new(c.Id, ArticleService.ShowNames(c.Names), c.SortOrder, c.Visibility, c.Version, c.CreatedAt);
 
-    private static ArticleResponse Show(ArticleView v) => new(v.Article.Id, v.Article.CategoryId, v.Article.Slug, v.Article.Language, v.Article.Visibility, v.Article.State, v.Title, v.Body, v.Article.PublishedAt, v.Article.PublishedBy, v.HasDraftChanges, v.Article.Version, v.Article.CreatedAt);
+    private static ArticleResponse Show(ArticleView v) => new(v.Article.Id, v.Article.CategoryId, v.Article.Slug, v.Article.Language, v.Article.Visibility, v.Article.State, v.Title, v.Body, v.Article.PublishedAt, v.Article.PublishedBy, v.HasDraftChanges, v.Article.Views, v.Article.HelpfulYes, v.Article.HelpfulNo, v.Article.Version, v.Article.CreatedAt);
 
     private static bool PublishedView(HttpContext context) => context.Request.Query.TryGetValue("view", out var v) && v.Count > 0 && v[0] == "published";
 
@@ -628,6 +645,35 @@ public static class HelpdeskEndpoints
 
         var query = new ArticleQuery(QueryText(context, "q"), QueryText(context, "language"), category, QueryText(context, "state"));
         return Results.Json(new ArticleListResponse([.. (await service.ListAsync(query, context.RequestAborted).ConfigureAwait(false)).Select(static v => Show(v))]));
+    }
+
+    private static async Task<IResult> SuggestArticlesAsync(HttpContext context, ArticleService service)
+    {
+        var views = await service.SuggestAsync(QueryText(context, "subject"), QueryText(context, "text"), QueryText(context, "language"), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new ArticleListResponse([.. views.Select(static v => Show(v))]));
+    }
+
+    private static async Task<IResult> SuggestForTicketAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages, ArticleService service)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var first = await messages.ReadAsync(ticket.Id, includeNotes: false, limit: 1, after: null, context.RequestAborted).ConfigureAwait(false);
+        var views = await service.SuggestAsync(ticket.Subject, first.Items.Count > 0 ? first.Items[0].Body : null, QueryText(context, "language"), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new ArticleListResponse([.. views.Select(static v => Show(v))]));
+    }
+
+    private static async Task<IResult> ArticleOpenedAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        await service.CountOpenedAsync(article, context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RateArticleAsync(string articleId, HttpContext context, ArticleService service)
+    {
+        var request = await ReadBodyAsync<RateArticle>(context).ConfigureAwait(false);
+        var article = await service.GetRequiredAsync(ParseId(articleId), context.RequestAborted).ConfigureAwait(false);
+        await service.RateAsync(article, request.Helpful ?? throw new EolentValidationException([ValidationItem.Invalid("helpful")]), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> CreateArticleAsync(HttpContext context, ArticleService service)

@@ -123,6 +123,18 @@ public sealed class Article : ITenantScoped, IVersioned
     [AuditIgnore]
     public string? SearchText { get; set; }
 
+    /// <summary>How often readers opened the published article (PRD KB4); counted by the store, never by a change of the row.</summary>
+    [AuditIgnore]
+    public int Views { get; set; }
+
+    /// <summary>How many readers found it helpful (PRD KB4).</summary>
+    [AuditIgnore]
+    public int HelpfulYes { get; set; }
+
+    /// <summary>How many readers did not find it helpful (PRD KB4).</summary>
+    [AuditIgnore]
+    public int HelpfulNo { get; set; }
+
     /// <summary>The concurrency token and the version the API shows.</summary>
     [AuditIgnore]
     public string Version { get; set; } = string.Empty;

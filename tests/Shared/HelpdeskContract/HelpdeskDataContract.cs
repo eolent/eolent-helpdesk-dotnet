@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Eolent.Helpdesk.Api;
 using Eolent.Helpdesk.Application;
 using Eolent.Helpdesk.Domain;
+using Eolent.Helpdesk.Infrastructure;
 using Eolent.Identity.Contracts;
 using Eolent.Kernel.Authorization;
 using Eolent.Kernel.Data;
@@ -370,6 +371,43 @@ public abstract class HelpdeskDataContract
         await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, "en", "reset-password"));
         await AddAsync(TenantA, "cs", "reset-password");
         await AddAsync(TenantB, "en", "reset-password");
+    }
+
+    [Fact]
+    [Trait("requirement", "KB4")]
+    public async Task Article_counters_count_every_reader_and_leave_the_version_alone_and_candidates_match_any_word()
+    {
+        await using var host = NewHost();
+        var id = Guid.NewGuid();
+        await InMailAsync(host, TenantA, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Article>().Add(new Article { Id = id, CategoryId = Guid.NewGuid(), Slug = "jams", Language = "en", State = ArticleStates.Published, Title = "Jams", PublishedTitle = "Jams", SearchText = "jams the printer paper jam", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            context.Set<Article>().Add(new Article { Id = Guid.NewGuid(), CategoryId = Guid.NewGuid(), Slug = "draft", Language = "en", State = ArticleStates.Draft, Title = "Draft", SearchText = null, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+        var before = await InMailAsync(host, TenantA, async sp => (await sp.GetRequiredService<EolentDbContext>().Set<Article>().AsNoTracking().SingleAsync(a => a.Id == id)).Version);
+
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(i => InMailAsync(host, TenantA, async sp =>
+        {
+            var store = new EfArticleStore(sp.GetRequiredService<EolentDbContext>());
+            await store.CountAsync(id, i % 2 == 0 ? ArticleCounter.Views : ArticleCounter.HelpfulYes, CancellationToken.None);
+            return 0;
+        })));
+        await InMailAsync(host, TenantA, async sp =>
+        {
+            await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).CountAsync(id, ArticleCounter.HelpfulNo, CancellationToken.None);
+            return 0;
+        });
+
+        var article = await InMailAsync(host, TenantA, async sp => await sp.GetRequiredService<EolentDbContext>().Set<Article>().AsNoTracking().SingleAsync(a => a.Id == id));
+        Assert.Equal((3, 3, 1), (article.Views, article.HelpfulYes, article.HelpfulNo));
+        Assert.Equal(before, article.Version);
+
+        var found = await InMailAsync(host, TenantA, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["banana", "paper"], 10, CancellationToken.None));
+        Assert.Equal(id, Assert.Single(found).Id);
+        Assert.Empty(await InMailAsync(host, TenantB, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["paper"], 10, CancellationToken.None)));
     }
 
     [Fact]
