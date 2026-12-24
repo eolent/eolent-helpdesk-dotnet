@@ -421,35 +421,42 @@ public sealed class EfArticleStore(EolentDbContext context) : IArticleStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int minMatches, string? preferredLanguage, int limit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(terms);
-        var articles = context.Set<Article>().AsNoTracking().Where(static a => a.State == ArticleStates.Published);
+        if (terms.Count == 0)
+        {
+            return [];
+        }
+
+        var articles = context.Set<Article>().AsNoTracking().Where(static a => a.State == ArticleStates.Published && a.SearchText != null);
         if (visibilities is not null)
         {
             var allowed = visibilities.ToList();
             articles = articles.Where(a => allowed.Contains(a.Visibility));
         }
 
-        // Any of the words: an OR built by hand, since a list of words in the database cannot be searched with Contains of a column.
+        // The number of words the article holds, as one sum of 0/1 terms the database can count and sort by.
         var parameter = Expression.Parameter(typeof(Article), "a");
         var search = Expression.Property(parameter, nameof(Article.SearchText));
-        var notNull = Expression.NotEqual(search, Expression.Constant(null, typeof(string)));
         var contains = typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!;
-        Expression? any = null;
+        Expression matches = Expression.Constant(0);
         foreach (var term in terms)
         {
-            var one = Expression.Call(search, contains, Expression.Constant(term));
-            any = any is null ? one : Expression.OrElse(any, one);
+            var one = Expression.Condition(Expression.Call(search, contains, Expression.Constant(term)), Expression.Constant(1), Expression.Constant(0));
+            matches = Expression.Add(matches, one);
         }
 
-        if (any is null)
-        {
-            return [];
-        }
-
-        var predicate = Expression.Lambda<Func<Article, bool>>(Expression.AndAlso(notNull, any), parameter);
-        return await articles.Where(predicate).OrderBy(static a => a.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var count = Expression.Lambda<Func<Article, int>>(matches, parameter);
+        var enough = Expression.Lambda<Func<Article, bool>>(Expression.GreaterThanOrEqual(matches, Expression.Constant(Math.Max(1, minMatches))), parameter);
+        return await articles
+            .Where(enough)
+            .OrderBy(a => a.Language == preferredLanguage ? 0 : 1)
+            .ThenByDescending(count)
+            .ThenBy(static a => a.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

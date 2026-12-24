@@ -106,8 +106,11 @@ public interface IArticleStore
     /// <summary>The articles that match, at most <paramref name="limit"/>.</summary>
     Task<IReadOnlyList<Article>> ListAsync(ArticleFilter filter, int limit, CancellationToken cancellationToken);
 
-    /// <summary>The published articles with a visibility in <paramref name="visibilities"/> (null for all) whose search text holds at least one of the lower-case <paramref name="terms"/>, at most <paramref name="limit"/>; the caller ranks them.</summary>
-    Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int limit, CancellationToken cancellationToken);
+    /// <summary>
+    /// The published articles with a visibility in <paramref name="visibilities"/> (null for all) whose search text holds at least <paramref name="minMatches"/> of the lower-case <paramref name="terms"/>, the best first
+    /// (the <paramref name="preferredLanguage"/>, then the most terms), at most <paramref name="limit"/>. The cut is made after that order, so the best matches are never the ones dropped.
+    /// </summary>
+    Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int minMatches, string? preferredLanguage, int limit, CancellationToken cancellationToken);
 
     /// <summary>Adds one to a counter of the article. A relational store does it in the database in one step, so two readers at once both count and no editor's change conflicts; it needs no commit there.</summary>
     Task CountAsync(Guid articleId, ArticleCounter counter, CancellationToken cancellationToken);
@@ -211,6 +214,7 @@ public sealed partial class ArticleService(
     private const int SuggestCandidates = 200;
     private const int MaxSuggested = 5;
     private const int SuggestTextChars = 2000;
+    private const int SuggestSubjectChars = 500;
     private const int MaxNames = 10;
     private const int NameLength = 100;
     private const int NamesColumn = 2000;
@@ -535,7 +539,7 @@ public sealed partial class ArticleService(
             throw new EolentValidationException([ValidationItem.InvalidParameter("language")]);
         }
 
-        var all = (subject ?? string.Empty) + " " + (text is { Length: > SuggestTextChars } ? text[..SuggestTextChars] : text ?? string.Empty);
+        var all = (subject is { Length: > SuggestSubjectChars } ? subject[..SuggestSubjectChars] : subject ?? string.Empty) + " " + (text is { Length: > SuggestTextChars } ? text[..SuggestTextChars] : text ?? string.Empty);
         var terms = WordPattern().Split(all.ToLowerInvariant())
             .Where(static w => w.Length is >= 3 and <= 40 && !StopWords.Contains(w))
             .Distinct(StringComparer.Ordinal)
@@ -546,11 +550,9 @@ public sealed partial class ArticleService(
             return [];
         }
 
-        var candidates = await store.FindCandidatesAsync(access.Visibilities, terms, SuggestCandidates, cancellationToken).ConfigureAwait(false);
-        var needed = Math.Min(2, terms.Count);
+        var candidates = await store.FindCandidatesAsync(access.Visibilities, terms, Math.Min(2, terms.Count), preferred, SuggestCandidates, cancellationToken).ConfigureAwait(false);
         return [.. candidates
             .Select(a => (Article: a, Score: Score(a, terms)))
-            .Where(x => x.Score >= needed)
             .OrderBy(x => x.Article.Language == preferred ? 0 : 1)
             .ThenByDescending(static x => x.Score)
             .ThenBy(static x => x.Article.PublishedTitle, StringComparer.Ordinal)
@@ -586,9 +588,10 @@ public sealed partial class ArticleService(
 
     private static int Score(Article article, List<string> terms)
     {
+        // The search text starts with the title, so a word of the title counts once, as every other word; the title only breaks a tie between equal counts (a second look at the same words, scaled below one word).
         var search = article.SearchText ?? string.Empty;
         var title = (article.PublishedTitle ?? string.Empty).ToLowerInvariant();
-        return terms.Count(t => search.Contains(t, StringComparison.Ordinal)) + terms.Count(t => title.Contains(t, StringComparison.Ordinal));
+        return (terms.Count(t => search.Contains(t, StringComparison.Ordinal)) * 100) + terms.Count(t => title.Contains(t, StringComparison.Ordinal));
     }
 
     /// <summary>Whether the caller holds <c>Helpdesk.Articles.Manage</c>.</summary>

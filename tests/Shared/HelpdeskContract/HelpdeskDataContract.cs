@@ -405,9 +405,11 @@ public abstract class HelpdeskDataContract
         Assert.Equal((3, 3, 1), (article.Views, article.HelpfulYes, article.HelpfulNo));
         Assert.Equal(before, article.Version);
 
-        var found = await InMailAsync(host, TenantA, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["banana", "paper"], 10, CancellationToken.None));
+        var found = await InMailAsync(host, TenantA, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["banana", "paper"], 1, null, 10, CancellationToken.None));
         Assert.Equal(id, Assert.Single(found).Id);
-        Assert.Empty(await InMailAsync(host, TenantB, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["paper"], 10, CancellationToken.None)));
+        Assert.Empty(await InMailAsync(host, TenantA, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["banana", "paper"], 2, null, 10, CancellationToken.None)));
+        Assert.Equal(id, Assert.Single(await InMailAsync(host, TenantA, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["jam", "paper"], 2, null, 1, CancellationToken.None))).Id);
+        Assert.Empty(await InMailAsync(host, TenantB, async sp => await new EfArticleStore(sp.GetRequiredService<EolentDbContext>()).FindCandidatesAsync(null, ["paper"], 1, null, 10, CancellationToken.None)));
     }
 
     [Fact]
