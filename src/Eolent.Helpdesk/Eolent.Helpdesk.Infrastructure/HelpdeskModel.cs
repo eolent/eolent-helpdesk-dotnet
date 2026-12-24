@@ -180,6 +180,16 @@ public sealed class HelpdeskModel : IModuleModel
             e.HasIndex(static x => new { x.TenantId, x.Kind, x.TargetKey }).IsUnique();
             e.HasIndex(static x => new { x.TenantId, x.TargetTicketId });
         });
+        modelBuilder.Entity<TicketTag>(e =>
+        {
+            e.ToTable("helpdesk_ticket_tags");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Label).HasMaxLength(50).IsRequired();
+            e.Property(static x => x.LabelKey).HasMaxLength(50).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.TicketId, x.LabelKey }).IsUnique();
+            e.HasIndex(static x => new { x.TenantId, x.LabelKey });
+        });
         modelBuilder.Entity<LoopGuard>(e =>
         {
             e.ToTable("helpdesk_loop_guards");

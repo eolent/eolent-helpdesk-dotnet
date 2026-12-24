@@ -434,6 +434,27 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "T4")]
+    public async Task A_tag_is_unique_per_ticket_and_tenant()
+    {
+        await using var host = NewHost();
+        var ticket = Guid.NewGuid();
+        Task AddAsync(Guid tenant, Guid ticketId, string key) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<TicketTag>().Add(new TicketTag { Id = Guid.NewGuid(), TicketId = ticketId, Label = key, LabelKey = key, CreatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, ticket, "vip");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, ticket, "vip"));
+        await AddAsync(TenantA, ticket, "other");
+        await AddAsync(TenantA, Guid.NewGuid(), "vip");
+        await AddAsync(TenantB, ticket, "vip");
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {

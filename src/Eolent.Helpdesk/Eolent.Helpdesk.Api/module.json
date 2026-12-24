@@ -163,6 +163,12 @@
       ]
     },
     {
+      "name": "TicketTag",
+      "description": "A label on a ticket.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
       "name": "TicketLink",
       "description": "A link from a ticket to another ticket or to a record of another module.",
       "tenancy": "tenantScoped",
@@ -305,6 +311,11 @@
       "code": "Helpdesk.Links.Limit",
       "status": 422,
       "description": "A ticket can have at most twenty links."
+    },
+    {
+      "code": "Helpdesk.Tags.Limit",
+      "status": 422,
+      "description": "A ticket can have at most twenty tags."
     },
     {
       "code": "Helpdesk.Merge.RequesterDiffers",
@@ -657,7 +668,7 @@
       "operationId": "helpdeskTicketsList",
       "method": "GET",
       "path": "/api/v1/helpdesk/tickets",
-      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).",
+      "description": "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[tag] (a tag, without regard to case), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
@@ -787,6 +798,33 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskTicketsTags",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/tags",
+      "description": "The tags of a ticket, oldest first.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TicketTag"
+    },
+    {
+      "operationId": "helpdeskTicketsTagsAdd",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/tags",
+      "description": "Tag a ticket with a label of 1 to 50 characters (two labels that differ only in case are one tag; a tag the ticket has is left as it is). Up to twenty tags on a ticket (422 beyond that); a closed ticket is refused with 409. The answer is the tags.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TicketTag"
+    },
+    {
+      "operationId": "helpdeskTicketsTagsRemove",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/tags/{label}",
+      "description": "Remove a tag (the label, URL-encoded, without regard to case); a tag the ticket does not have is 404, a closed ticket 409.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TicketTag"
     },
     {
       "operationId": "helpdeskTicketsTimeList",

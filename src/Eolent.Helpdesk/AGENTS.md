@@ -10,9 +10,9 @@ Tickets (one question or problem of one requester): number, subject, status, pri
 
 | Project | Holds | References |
 |---|---|---|
-| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `TicketLink`, `Team`, `TeamMember`, `SavedReply`, `TimeEntry`, `ArticleCategory`, `Article`, `ArticleVersion`, `TicketMessage`, `MessageParticipant`, `SupportAddress`, `BlockedSender`, `LoopGuard`, `OptionValue`), status, priority and channel codes | the kernel |
+| `Eolent.Helpdesk.Domain` | the tables' classes (`Ticket`, `TicketChange`, `TicketCounter`, `TicketLink`, `Team`, `TeamMember`, `SavedReply`, `TicketTag`, `TimeEntry`, `ArticleCategory`, `Article`, `ArticleVersion`, `TicketMessage`, `MessageParticipant`, `SupportAddress`, `BlockedSender`, `LoopGuard`, `OptionValue`), status, priority and channel codes | the kernel |
 | `Eolent.Helpdesk.Contracts` | `IHelpdesk` and what other modules may use | nothing |
-| `Eolent.Helpdesk.Application` | `TicketService`, `MessageService`, `MessageBodies`, `IMessageTimeline`, `InboundMailHandler`, `MailOut`, `SpamService`, `LinkService`, `MergeService`, `ServiceLevels`, `TeamService`, `SavedReplyService`, `BusinessHours`, `TimeService`, `ArticleService`, `ArticleBodies`, `IServiceLevel`, `ChannelService`, `IRequesterDirectory`, `TicketMail`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
+| `Eolent.Helpdesk.Application` | `TicketService`, `MessageService`, `MessageBodies`, `IMessageTimeline`, `InboundMailHandler`, `MailOut`, `SpamService`, `LinkService`, `MergeService`, `ServiceLevels`, `TeamService`, `SavedReplyService`, `TagService`, `BusinessHours`, `TimeService`, `ArticleService`, `ArticleBodies`, `IServiceLevel`, `ChannelService`, `IRequesterDirectory`, `TicketMail`, `OptionService`, the store interfaces, `MergePatch`, `HelpdeskTransactions`, the error codes | Domain, Contracts |
 | `Eolent.Helpdesk.Infrastructure` | `HelpdeskModel` (tables `helpdesk_*`), the EF stores | Application, Domain, Contracts |
 | `Eolent.Helpdesk.Api` | `module.json`, `HelpdeskModule`, `MapEolentHelpdesk()`, `i18n/` (en, cs) | Application, Infrastructure, Contracts |
 | `Eolent.Helpdesk` | the package that references the layers | |

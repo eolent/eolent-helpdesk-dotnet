@@ -57,6 +57,9 @@ public sealed record MarkSpamResponse(TicketResponse Ticket, bool SenderBlocked)
 /// <summary>One link of a ticket (PRD T5).</summary>
 public sealed record LinkResponse(Guid Id, string Kind, string Direction, Guid? TicketId, string? Module, string? EntityType, string? EntityId, DateTimeOffset CreatedAt, Guid? CreatedBy);
 
+/// <summary>The tags of a ticket, oldest first (PRD T4).</summary>
+public sealed record TagListResponse(IReadOnlyList<string> Items);
+
 /// <summary>The links of a ticket.</summary>
 public sealed record LinkListResponse(IReadOnlyList<LinkResponse> Items);
 
@@ -156,7 +159,7 @@ public static class HelpdeskEndpoints
 
     private static readonly ListQuerySpec TicketSpec = new()
     {
-        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester"), new ListFilterSpec("overdue"), new ListFilterSpec("team")],
+        Filterable = [new ListFilterSpec("status"), new ListFilterSpec("assignee"), new ListFilterSpec("priority"), new ListFilterSpec("category"), new ListFilterSpec("requester"), new ListFilterSpec("overdue"), new ListFilterSpec("team"), new ListFilterSpec("tag")],
         Sortable = ["createdAt"],
         DefaultSort = new ListSort("createdAt", Descending: true),
     };
@@ -167,7 +170,7 @@ public static class HelpdeskEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.MapGet("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, ListCursorCodec, TimeProvider, Task<IResult>>)ListTicketsAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).")
+            .EolentOperation(Module, "helpdeskTicketsList", Tenancy.TenantScoped, "Ticket", "The tickets that are not closed and not spam, newest first; filter[status], filter[assignee] (a user id, or none for the unassigned ones), filter[priority], filter[category], filter[requester], filter[team] (a team id), filter[tag] (a tag, without regard to case), filter[overdue]=true (not solved or closed and past a due time that is not met, PRD DU3).")
             .EolentList(TicketSpec)
             .Produces<TicketListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets", (Func<HttpContext, TicketService, Task<IResult>>)CreateTicketAsync)
@@ -314,6 +317,23 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsLinks", Tenancy.TenantScoped, "TicketLink", "The links that start at a ticket (direction out) and those of other tickets that point at it (direction in): related and duplicateOf links between tickets and links to records of other modules.")
             .Produces<LinkListResponse>(StatusCodes.Status200OK);
+
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/tags", (Func<string, HttpContext, TicketService, TagService, Task<IResult>>)ListTagsAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsTags", Tenancy.TenantScoped, "TicketTag", "The tags of a ticket, oldest first.")
+            .Produces<TagListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/tags", (Func<string, HttpContext, TicketService, TagService, Task<IResult>>)AddTagAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsTagsAdd", Tenancy.TenantScoped, "TicketTag", "Tag a ticket with a label of 1 to 50 characters (two labels that differ only in case are one tag; a tag the ticket has is left as it is). Up to twenty tags on a ticket (422 beyond that); a closed ticket is refused with 409. The answer is the tags.")
+            .Accepts<AddTag>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .Produces<TagListResponse>(StatusCodes.Status200OK);
+        endpoints.MapDelete("/api/v1/helpdesk/tickets/{ticketId}/tags/{label}", (Func<string, string, HttpContext, TicketService, TagService, Task<IResult>>)RemoveTagAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTicketsTagsRemove", Tenancy.TenantScoped, "TicketTag", "Remove a tag (the label, URL-encoded, without regard to case); a tag the ticket does not have is 404, a closed ticket 409.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status204NoContent);
 
         endpoints.MapGet("/api/v1/helpdesk/article-categories", (Func<HttpContext, ArticleService, Task<IResult>>)ListArticleCategoriesAsync)
             .RequireAuthenticatedCaller()
@@ -545,6 +565,26 @@ public static class HelpdeskEndpoints
     }
 
     private static LinkResponse Show(LinkView v) => new(v.Link.Id, v.Link.Kind, v.Direction, v.Direction == "out" ? v.Link.TargetTicketId : v.Link.TicketId, v.Link.Module, v.Link.EntityType, v.Link.EntityId, v.Link.CreatedAt, v.Link.CreatedBy);
+
+    private static async Task<IResult> ListTagsAsync(string ticketId, HttpContext context, TicketService tickets, TagService tags)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new TagListResponse([.. (await tags.ListAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false)).Select(static t => t.Label)]));
+    }
+
+    private static async Task<IResult> AddTagAsync(string ticketId, HttpContext context, TicketService tickets, TagService tags)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        await tags.AddAsync(ticket, await ReadBodyAsync<AddTag>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new TagListResponse([.. (await tags.ListAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false)).Select(static t => t.Label)]));
+    }
+
+    private static async Task<IResult> RemoveTagAsync(string ticketId, string label, HttpContext context, TicketService tickets, TagService tags)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        await tags.RemoveAsync(ticket, label, context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
 
     private static async Task<IResult> ListLinksAsync(string ticketId, HttpContext context, TicketService tickets, LinkService links)
     {
@@ -1009,7 +1049,7 @@ public static class HelpdeskEndpoints
         DateTimeOffset? OverdueNow() => overdue == "true" ? time.GetUtcNow() : null;
         var assignee = One("assignee");
         var assigneeId = assignee is null or "none" ? null : ReadGuid("filter[assignee]", assignee);
-        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow(), ReadGuid("filter[team]", One("team")));
+        var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow(), ReadGuid("filter[team]", One("team")), TagService.KeyOf(One("tag")) is { } tagKey ? tagKey : (One("tag") is null ? null : throw new EolentValidationException([ValidationItem.InvalidParameter("filter[tag]")])));
         TicketPosition? after = null;
         if (request.Cursor is not null)
         {
