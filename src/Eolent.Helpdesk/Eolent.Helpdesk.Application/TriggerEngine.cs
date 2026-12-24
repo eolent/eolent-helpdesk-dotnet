@@ -9,7 +9,6 @@ using Eolent.Helpdesk.Domain;
 using Eolent.Kernel.Audit;
 using Eolent.Kernel.Errors;
 using Eolent.Kernel.Identifiers;
-using Eolent.Kernel.Persistence;
 
 namespace Eolent.Helpdesk.Application;
 
@@ -25,20 +24,21 @@ public sealed class ChangeOrigin
     /// <summary>The trigger making the changes, or null.</summary>
     public Guid? TriggerId { get; private set; }
 
-    /// <summary>Makes the changes those of <paramref name="triggerId"/> until the returned scope is disposed.</summary>
+    /// <summary>Makes the changes those of <paramref name="triggerId"/> until the returned scope is disposed, which restores what was there before.</summary>
     public IDisposable ByTrigger(Guid triggerId)
     {
+        var restore = new Restore(this, Source, TriggerId);
         Source = ChangeSources.Trigger;
         TriggerId = triggerId;
-        return new Restore(this);
+        return restore;
     }
 
-    private sealed class Restore(ChangeOrigin owner) : IDisposable
+    private sealed class Restore(ChangeOrigin owner, string source, Guid? triggerId) : IDisposable
     {
         public void Dispose()
         {
-            owner.Source = ChangeSources.User;
-            owner.TriggerId = null;
+            owner.Source = source;
+            owner.TriggerId = triggerId;
         }
     }
 }
@@ -69,7 +69,10 @@ public sealed class TriggerEngine(
     IIdGenerator ids,
     TimeProvider time) : ITriggerRunner
 {
-    /// <summary>The deepest chain of triggers that fire triggers.</summary>
+    /// <summary>
+    /// How many times the changes of triggers fire triggers again: the run for the change itself is run 0, and its triggers' changes fire up to three chained runs (1, 2, 3); a change made by run 3 starts no fifth run, the chain stops
+    /// and the audit says <c>trigger-chain-stopped</c>.
+    /// </summary>
     public const int MaxDepth = 3;
 
     private const string Module = "helpdesk";
@@ -108,19 +111,32 @@ public sealed class TriggerEngine(
                 store.Add(new TriggerFiring { Id = ids.NewId(), TriggerId = trigger.Id, TicketId = ticket.Id, FiringKey = key, FiredAt = time.GetUtcNow() });
                 var before = Snapshot(ticket, tags);
                 var actions = JsonSerializer.Deserialize<List<TriggerAction>>(trigger.Actions, Json) ?? [];
-                using (origin.ByTrigger(trigger.Id))
+                var applied = 0;
+                try
                 {
-                    foreach (var action in actions)
+                    using (origin.ByTrigger(trigger.Id))
                     {
-                        await ApplyAsync(trigger, action, ticket, tags, cancellationToken).ConfigureAwait(false);
+                        foreach (var action in actions)
+                        {
+                            await ApplyAsync(trigger, action, ticket, tags, cancellationToken).ConfigureAwait(false);
+                            applied++;
+                        }
                     }
+                }
+                catch (Exception e) when (e is EolentException or EolentValidationException)
+                {
+                    // The actions before the failing one stay applied (they are in the change's unit of work); the audit says how many, so that the half-done trigger is not a secret.
+                    changedAny |= Snapshot(ticket, tags) != before;
+                    audit.RecordAction(Module, Entity, trigger.Id.ToString(), "applied-" + applied.ToString(CultureInfo.InvariantCulture) + "-of-" + actions.Count.ToString(CultureInfo.InvariantCulture));
+                    throw;
                 }
 
                 changedAny |= Snapshot(ticket, tags) != before;
             }
-            catch (Exception e) when (e is not (OperationCanceledException or UniqueViolationException or ConcurrencyConflictException))
+            catch (Exception e) when (e is EolentException or EolentValidationException or JsonException)
             {
-                // A trigger that cannot be evaluated is switched off, and the change that fired it goes on (PRD TR2). The reason is a code, never the ticket's text.
+                // A trigger that cannot be evaluated (a condition or actions that cannot be read, an action the ticket refuses) is switched off, and the change that fired it goes on (PRD TR2).
+                // The reason is a code, never the ticket's text. A failure of the database or of anything else is not the trigger's fault: it propagates and fails the change, which can be repeated.
                 trigger.Enabled = false;
                 trigger.DisabledReason = e is JsonException ? "unreadable" : "failed";
                 trigger.UpdatedAt = time.GetUtcNow();

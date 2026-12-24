@@ -123,7 +123,12 @@ public sealed class TriggerEngineTests
         Assert.False(broken.GetProperty("enabled").GetBoolean());
         Assert.Equal("failed", broken.GetProperty("disabledReason").GetString());
         Assert.True(triggers.Single(static t => t.GetProperty("name").GetString() == "Fine").GetProperty("enabled").GetBoolean());
-        Assert.Contains("auto-disable", string.Concat((await host.OutboxAsync()).Select(static m => m.Json)), StringComparison.Ordinal);
+        var audit = string.Concat((await host.OutboxAsync()).Select(static m => m.Json));
+        Assert.Contains("auto-disable", audit, StringComparison.Ordinal);
+
+        // The first action ran before the second failed, and the audit says so.
+        Assert.Equal(team, (await GetAsync(ann, "/api/v1/helpdesk/tickets/" + ticket)).GetProperty("teamId").GetString());
+        Assert.Contains("applied-1-of-2", audit, StringComparison.Ordinal);
 
         // Switching it on again clears the reason.
         var on = await PatchAsync(ann, "/api/v1/helpdesk/triggers/" + broken.GetProperty("id").GetString(), "{\"enabled\":true}");
