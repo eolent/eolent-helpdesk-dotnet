@@ -17,6 +17,8 @@
   "Helpdesk.Mail.Processing.Detail": "The first delivery of this message is still being processed; retry later.",
   "Helpdesk.Links.Limit.Title": "Too many links",
   "Helpdesk.Links.Limit.Detail": "A ticket can have at most twenty links.",
+  "Helpdesk.Tags.Limit.Title": "Too many tags",
+  "Helpdesk.Tags.Limit.Detail": "A ticket can have at most twenty tags.",
   "Helpdesk.Merge.RequesterDiffers.Title": "Different requesters",
   "Helpdesk.Merge.RequesterDiffers.Detail": "Only tickets of the same requester can be merged.",
   "Helpdesk.Time.UserOnly.Title": "Only users log time",

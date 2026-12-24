@@ -33,6 +33,9 @@ public static class HelpdeskErrors
     /// <summary>A ticket already has the most links (PRD T5): 422.</summary>
     public const string LinksLimit = "Helpdesk.Links.Limit";
 
+    /// <summary>A ticket already has the most tags (PRD T4): 422.</summary>
+    public const string TagsLimit = "Helpdesk.Tags.Limit";
+
     /// <summary>Time is logged by a user, not by an agent or a host (PRD TE1): 422.</summary>
     public const string TimeUserOnly = "Helpdesk.Time.UserOnly";
 

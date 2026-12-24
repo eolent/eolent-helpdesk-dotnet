@@ -29,7 +29,8 @@ public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
 /// <param name="RequesterId">One requester, or null.</param>
 /// <param name="TeamId">One team, or null.</param>
 /// <param name="OverdueAt">When set, only the tickets that are overdue at this moment: not solved or closed, and past a due time that is not met (PRD DU3).</param>
-public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null);
+/// <param name="Tag">The comparison key of one tag (<see cref="TagService.KeyOf"/>), or null.</param>
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null, string? Tag = null);
 
 /// <summary>A page of tickets, newest first.</summary>
 public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);

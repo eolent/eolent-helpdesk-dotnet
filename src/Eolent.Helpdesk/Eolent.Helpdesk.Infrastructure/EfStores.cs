@@ -75,6 +75,11 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
             tickets = tickets.Where(t => t.TeamId == team);
         }
 
+        if (filter.Tag is { } tag)
+        {
+            tickets = tickets.Where(t => context.Set<TicketTag>().Any(g => g.TicketId == t.Id && g.LabelKey == tag));
+        }
+
         if (filter.Unassigned)
         {
             tickets = tickets.Where(static t => t.AssigneeId == null);
@@ -551,3 +556,20 @@ public sealed class EfSavedReplyStore(EolentDbContext context) : ISavedReplyStor
     public void Add(SavedReply reply) => context.Set<SavedReply>().Add(reply);
 }
 
+/// <summary>The tags of tickets in the module's database (PRD T4).</summary>
+public sealed class EfTagStore(EolentDbContext context) : ITagStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketTag>> GetForTicketAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TicketTag>().Where(t => t.TicketId == ticketId).OrderBy(static t => t.CreatedAt).ThenBy(static t => t.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public Task<TicketTag?> GetAsync(Guid ticketId, string labelKey, CancellationToken cancellationToken)
+        => context.Set<TicketTag>().SingleOrDefaultAsync(t => t.TicketId == ticketId && t.LabelKey == labelKey, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(TicketTag tag) => context.Set<TicketTag>().Add(tag);
+
+    /// <inheritdoc />
+    public void Remove(TicketTag tag) => context.Set<TicketTag>().Remove(tag);
+}
