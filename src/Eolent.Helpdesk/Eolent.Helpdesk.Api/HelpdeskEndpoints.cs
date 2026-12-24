@@ -120,6 +120,12 @@ public sealed record TeamListResponse(IReadOnlyList<TeamResponse> Items);
 /// <summary>Body of <c>helpdeskTeamsAddMember</c>.</summary>
 public sealed record AddTeamMemberBody(Guid? UserId);
 
+/// <summary>A saved reply: a name, the team (null for everyone) and the CRM template that holds its text (PRD SR1).</summary>
+public sealed record SavedReplyResponse(Guid Id, string Name, Guid? TeamId, Guid CrmTemplateId, bool Active, string Version, DateTimeOffset CreatedAt);
+
+/// <summary>The saved replies.</summary>
+public sealed record SavedReplyListResponse(IReadOnlyList<SavedReplyResponse> Items);
+
 /// <summary>Body of <c>helpdeskTeamsSetAway</c>.</summary>
 public sealed record SetAwayBody(bool Away);
 
@@ -416,6 +422,31 @@ public static class HelpdeskEndpoints
             .EolentOperation(Module, "helpdeskTicketsLinksDelete", Tenancy.TenantScoped, "TicketLink", "Remove a link that starts at the ticket (direction out); a link that points at the ticket (direction in) is removed from the ticket it starts at, here it is 404. A closed ticket is refused with 409.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status204NoContent);
+        endpoints.MapGet("/api/v1/helpdesk/saved-replies", (Func<HttpContext, SavedReplyService, Task<IResult>>)ListSavedRepliesAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskSavedRepliesList", Tenancy.TenantScoped, "SavedReply", "The saved replies, those for everyone first, then by team and name. active=true leaves out the inactive ones; team shows those for everyone and those of one team.")
+            .Produces<SavedReplyListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/saved-replies", (Func<HttpContext, SavedReplyService, Task<IResult>>)CreateSavedReplyAsync)
+            .RequirePermission("Helpdesk.Replies.Manage")
+            .EolentOperation(Module, "helpdeskSavedRepliesCreate", Tenancy.TenantScoped, "SavedReply", "Make a saved reply: a name (unique within the team, or among the replies for everyone, without regard to case; a taken name is refused with 409), the CRM e-mail template that holds its subject and body (crmTemplateId), and optionally the team it belongs to (teamId, which cannot be changed later).")
+            .Idempotent()
+            .Accepts<CreateSavedReply>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<SavedReplyResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/saved-replies/{replyId}", (Func<string, HttpContext, SavedReplyService, Task<IResult>>)GetSavedReplyAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskSavedRepliesGet", Tenancy.TenantScoped, "SavedReply", "One saved reply.")
+            .EmitsETag()
+            .Produces<SavedReplyResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/saved-replies/{replyId}", (Func<string, HttpContext, SavedReplyService, Task<IResult>>)UpdateSavedReplyAsync)
+            .RequirePermission("Helpdesk.Replies.Manage")
+            .EolentOperation(Module, "helpdeskSavedRepliesUpdate", Tenancy.TenantScoped, "SavedReply", "Change the name, the template or the active flag of a saved reply. A reply is deactivated, never deleted.")
+            .Accepts<UpdateSavedReply>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<SavedReplyResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/teams", (Func<HttpContext, TeamService, Task<IResult>>)ListTeamsAsync)
             .RequirePermission("Helpdesk.Teams")
             .EolentOperation(Module, "helpdeskTeamsList", Tenancy.TenantScoped, "Team", "The teams of the tenant with their members, by name.")
@@ -741,6 +772,43 @@ public static class HelpdeskEndpoints
     private static TeamMemberResponse Show(TeamMember m) => new(m.UserId, m.Away, m.AddedAt);
 
     private static TeamResponse Show(TeamView v) => new(v.Team.Id, v.Team.Name, v.Team.DefaultPriority, v.Team.Calendar, v.Team.TimeZone, OpeningHours.Show(v.Team.OpeningHours), v.Team.Active, v.Team.Version, v.Team.CreatedAt, [.. v.Members.Select(Show)]);
+
+    private static SavedReplyResponse Show(SavedReply r) => new(r.Id, r.Name, r.TeamId, r.CrmTemplateId, r.Active, r.Version, r.CreatedAt);
+
+    private static async Task<IResult> ListSavedRepliesAsync(HttpContext context, SavedReplyService service)
+    {
+        Guid? team = null;
+        if (QueryText(context, "team") is { } text)
+        {
+            team = Guid.TryParse(text, out var id) ? id : throw new EolentValidationException([ValidationItem.InvalidParameter("team")]);
+        }
+
+        var activeOnly = QueryText(context, "active") == "true";
+        return Results.Json(new SavedReplyListResponse([.. (await service.ListAsync(activeOnly, team, context.RequestAborted).ConfigureAwait(false)).Select(static r => Show(r))]));
+    }
+
+    private static async Task<IResult> CreateSavedReplyAsync(HttpContext context, SavedReplyService service)
+    {
+        var reply = await service.CreateAsync(await ReadBodyAsync<CreateSavedReply>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(reply);
+        return Results.Created($"/api/v1/helpdesk/saved-replies/{reply.Id}", Show(reply));
+    }
+
+    private static async Task<IResult> GetSavedReplyAsync(string replyId, HttpContext context, SavedReplyService service)
+    {
+        var reply = await service.GetRequiredAsync(ParseId(replyId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(reply);
+        return Results.Ok(Show(reply));
+    }
+
+    private static async Task<IResult> UpdateSavedReplyAsync(string replyId, HttpContext context, SavedReplyService service)
+    {
+        var reply = await service.GetRequiredAsync(ParseId(replyId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(reply);
+        await service.UpdateAsync(reply, await ReadBodyAsync<UpdateSavedReply>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(reply);
+        return Results.Ok(Show(reply));
+    }
 
     private static async Task<IResult> ListTeamsAsync(HttpContext context, TeamService service)
         => Results.Json(new TeamListResponse([.. (await service.ListAsync(context.RequestAborted).ConfigureAwait(false)).Select(Show)]));

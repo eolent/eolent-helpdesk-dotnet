@@ -67,6 +67,10 @@
       "parent": "Helpdesk.Teams"
     },
     {
+      "name": "Helpdesk.Replies.Manage",
+      "displayName": "Manage saved replies"
+    },
+    {
       "name": "Helpdesk.Time.Manage",
       "displayName": "Change other people's time entries"
     },
@@ -167,6 +171,12 @@
     {
       "name": "Team",
       "description": "A group of support users who work tickets together.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "SavedReply",
+      "description": "A prepared answer: a name, a team or everyone, and the CRM e-mail template that holds its text.",
       "tenancy": "tenantScoped",
       "auditing": true
     },
@@ -516,6 +526,42 @@
       "permission": "Helpdesk.Options.Manage",
       "tenancy": "tenantScoped",
       "entity": "Option"
+    },
+    {
+      "operationId": "helpdeskSavedRepliesList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/saved-replies",
+      "description": "The saved replies, those for everyone first, then by team and name. active=true leaves out the inactive ones; team shows those for everyone and those of one team.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "SavedReply"
+    },
+    {
+      "operationId": "helpdeskSavedRepliesCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/saved-replies",
+      "description": "Make a saved reply: a name (unique within the team, or among the replies for everyone, without regard to case; a taken name is refused with 409), the CRM e-mail template that holds its subject and body (crmTemplateId), and optionally the team it belongs to (teamId, which cannot be changed later).",
+      "permission": "Helpdesk.Replies.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "SavedReply"
+    },
+    {
+      "operationId": "helpdeskSavedRepliesGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/saved-replies/{replyId}",
+      "description": "One saved reply.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "SavedReply"
+    },
+    {
+      "operationId": "helpdeskSavedRepliesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/saved-replies/{replyId}",
+      "description": "Change the name, the template or the active flag of a saved reply. A reply is deactivated, never deleted.",
+      "permission": "Helpdesk.Replies.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "SavedReply"
     },
     {
       "operationId": "helpdeskSupportAddressesList",
