@@ -594,5 +594,17 @@ public sealed class EfTriggerStore(EolentDbContext context) : ITriggerStore
 
     /// <inheritdoc />
     public void Add(Trigger trigger) => context.Set<Trigger>().Add(trigger);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Trigger>> ListEnabledAsync(string eventName, CancellationToken cancellationToken)
+        => await context.Set<Trigger>().Where(t => t.Enabled && t.Event == eventName).OrderBy(static t => t.SortOrder).ThenBy(static t => t.Name).ThenBy(static t => t.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<bool> FiringExistsAsync(Guid triggerId, Guid ticketId, string key, CancellationToken cancellationToken)
+        => context.Set<TriggerFiring>().Local.Any(f => f.TriggerId == triggerId && f.TicketId == ticketId && f.FiringKey == key)
+            || await context.Set<TriggerFiring>().AnyAsync(f => f.TriggerId == triggerId && f.TicketId == ticketId && f.FiringKey == key, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public void Add(TriggerFiring firing) => context.Set<TriggerFiring>().Add(firing);
 }
 

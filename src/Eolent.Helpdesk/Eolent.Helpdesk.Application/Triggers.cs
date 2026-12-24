@@ -143,6 +143,15 @@ public interface ITriggerStore
 
     /// <summary>Starts tracking a trigger.</summary>
     void Add(Trigger trigger);
+
+    /// <summary>The enabled triggers of an event in the order they run, tracked so that the engine can switch one off.</summary>
+    Task<IReadOnlyList<Trigger>> ListEnabledAsync(string eventName, CancellationToken cancellationToken);
+
+    /// <summary>Whether the trigger already fired for the ticket and key.</summary>
+    Task<bool> FiringExistsAsync(Guid triggerId, Guid ticketId, string key, CancellationToken cancellationToken);
+
+    /// <summary>Starts tracking a firing.</summary>
+    void Add(TriggerFiring firing);
 }
 
 /// <summary>The trigger use cases (PRD TR1): data a tenant administrator keeps, checked when it is written so that a trigger that cannot run is refused rather than found out later.</summary>

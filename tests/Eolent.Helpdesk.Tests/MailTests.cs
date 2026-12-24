@@ -344,4 +344,26 @@ public sealed class MailTests
         Assert.Null(TicketMail.TokenOfSubject("Re: Printer [HD:short]"));
         Assert.Equal($"support+{token}@helpdesk.example.test", TicketMail.ReplyAddress("support@helpdesk.example.test", token));
     }
+
+    [Fact]
+    [Trait("requirement", "TR2")]
+    public async Task Mail_fires_the_triggers_of_a_new_ticket_and_of_the_requesters_messages_but_a_stranger_does_not()
+    {
+        await using var host = await HostAsync();
+        var ann = host.Client(HelpdeskHost.Ann);
+        foreach (var (name, ev, label) in new[] { ("On new", "created", "new-ticket"), ("On requester", "requesterMessage", "customer-wrote") })
+        {
+            using var request = PostRequest("/api/v1/helpdesk/triggers", new { name, @event = ev, actions = new object[] { new { type = "addTag", label } } });
+            Assert.Equal(HttpStatusCode.Created, (await ann.SendAsync(request)).StatusCode);
+        }
+
+        await host.ReceiveAsync(Mail("<t1@x>"));
+        var id = Assert.Single(await TicketsAsync(host)).GetProperty("id").GetString()!;
+        string[] Tags(JsonElement e) => [.. e.GetProperty("items").EnumerateArray().Select(static t => t.GetString()!)];
+        Assert.Equal(["new-ticket", "customer-wrote"], Tags(await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/tags"))));
+
+        // A later word of a stranger who is not the requester fires nothing; the tag is there once whatever happens.
+        await host.ReceiveAsync(Mail("<t2@x>", from: "other@example.test", to: TicketMail.ReplyAddress(HelpdeskHost.Support, await TokenAsync(host, id)), text: "Me too."));
+        Assert.Equal(["new-ticket", "customer-wrote"], Tags(await HelpdeskHost.ReadAsync(await ann.GetAsync($"/api/v1/helpdesk/tickets/{id}/tags"))));
+    }
 }

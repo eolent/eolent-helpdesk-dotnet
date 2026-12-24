@@ -7963,6 +7963,14 @@
                           },
                           "source": {
                             "type": "string"
+                          },
+                          "triggerId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid",
+                            "default": null
                           }
                         },
                         "required": [

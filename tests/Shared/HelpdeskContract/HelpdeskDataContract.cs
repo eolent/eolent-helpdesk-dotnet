@@ -473,6 +473,30 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "TR2")]
+    public async Task A_trigger_fires_once_per_ticket_and_key()
+    {
+        await using var host = NewHost();
+        var trigger = Guid.NewGuid();
+        var ticket = Guid.NewGuid();
+        Task AddAsync(Guid tenant, Guid triggerId, Guid ticketId, string key) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<TriggerFiring>().Add(new TriggerFiring { Id = Guid.NewGuid(), TriggerId = triggerId, TicketId = ticketId, FiringKey = key, FiredAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, trigger, ticket, "created");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, trigger, ticket, "created"));
+        await AddAsync(TenantA, trigger, ticket, "created:1");
+        await AddAsync(TenantA, Guid.NewGuid(), ticket, "created");
+        await AddAsync(TenantB, trigger, ticket, "created");
+        Assert.True(await InMailAsync(host, TenantA, async sp => await new EfTriggerStore(sp.GetRequiredService<EolentDbContext>()).FiringExistsAsync(trigger, ticket, "created", CancellationToken.None)));
+        Assert.False(await InMailAsync(host, TenantA, async sp => await new EfTriggerStore(sp.GetRequiredService<EolentDbContext>()).FiringExistsAsync(trigger, ticket, "other", CancellationToken.None)));
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {

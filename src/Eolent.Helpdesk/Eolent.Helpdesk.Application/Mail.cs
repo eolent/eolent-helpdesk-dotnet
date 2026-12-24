@@ -250,6 +250,7 @@ public sealed class InboundMailHandler(
     IOutbox outbox,
     IAuditTrail audit,
     IIdGenerator ids,
+    Lazy<ITriggerRunner> triggers,
     TimeProvider time) : IInboundMailHandler
 {
     private const string Module = "helpdesk";
@@ -427,6 +428,11 @@ public sealed class InboundMailHandler(
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
         audit.RecordAction(Module, "TicketMessage", row.Id.ToString(), MailActions.Receive);
         outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, row.Id, row.Direction, row.AuthorKind), ticket.Id.ToString());
+        if (isRequester)
+        {
+            // Only the requester's own word fires the triggers of the requester's messages; a copied colleague or a stranger does not.
+            await triggers.Value.RunAsync(ticket, TriggerEvents.RequesterMessage, row.Id.ToString("N"), null, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private void AddParticipant(Guid messageId, string role, string address)

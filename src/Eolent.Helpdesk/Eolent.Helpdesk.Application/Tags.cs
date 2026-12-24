@@ -33,7 +33,7 @@ public interface ITagStore
 }
 
 /// <summary>The tag use cases (PRD T4): up to twenty tags on a ticket; a closed ticket takes no change.</summary>
-public sealed class TagService(ITagStore store, ICallerAccessor callers, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
+public sealed class TagService(ITagStore store, ICallerAccessor callers, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, Lazy<ITriggerRunner> triggers, TimeProvider time)
 {
     /// <summary>The most tags on one ticket.</summary>
     public const int MaxTags = 20;
@@ -77,6 +77,7 @@ public sealed class TagService(ITagStore store, ICallerAccessor callers, IUnitOf
         ticket.UpdatedAt = now;
         store.Add(tag);
         audit.RecordAction(Module, nameof(TicketTag), tag.Id.ToString(), "create");
+        await triggers.Value.RunAsync(ticket, TriggerEvents.Changed, "changed:" + ids.NewId().ToString("N"), [.. existing.Select(static t => t.LabelKey), key], cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -90,6 +91,8 @@ public sealed class TagService(ITagStore store, ICallerAccessor callers, IUnitOf
         ticket.UpdatedAt = time.GetUtcNow();
         store.Remove(tag);
         audit.RecordAction(Module, nameof(TicketTag), tag.Id.ToString(), "delete");
+        var remaining = (await store.GetForTicketAsync(ticket.Id, cancellationToken).ConfigureAwait(false)).Select(static t => t.LabelKey).Where(k => k != key).ToList();
+        await triggers.Value.RunAsync(ticket, TriggerEvents.Changed, "changed:" + ids.NewId().ToString("N"), remaining, cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 

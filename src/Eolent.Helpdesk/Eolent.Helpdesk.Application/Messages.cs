@@ -134,6 +134,7 @@ public sealed class MessageService(
     IOutbox outbox,
     IAuditTrail audit,
     IIdGenerator ids,
+    Lazy<ITriggerRunner> triggers,
     TimeProvider time)
 {
     private const string Module = "helpdesk";
@@ -172,7 +173,16 @@ public sealed class MessageService(
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
         message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
         outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());
+        await triggers.Value.RunAsync(ticket, TriggerEvents.SupportMessage, message.Id.ToString("N"), null, cancellationToken).ConfigureAwait(false);
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return message;
+    }
+
+    /// <summary>Adds an internal note written by a trigger in the caller's unit of work, without committing (PRD TR1): the author is the system, never the caller.</summary>
+    public async Task<TicketMessage> AddAutomaticNoteAsync(Ticket ticket, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        var message = await NewMessageAsync(ticket, MessageVisibilities.Internal, CheckBody(text), cancellationToken, automatic: true).ConfigureAwait(false);
         return message;
     }
 
@@ -204,7 +214,7 @@ public sealed class MessageService(
         return new MessagePage(views, rows.HasMore);
     }
 
-    private async Task<TicketMessage> NewMessageAsync(Ticket ticket, string visibility, string text, CancellationToken cancellationToken)
+    private async Task<TicketMessage> NewMessageAsync(Ticket ticket, string visibility, string text, CancellationToken cancellationToken, bool automatic = false)
     {
         var now = time.GetUtcNow();
         var message = new TicketMessage
@@ -213,8 +223,8 @@ public sealed class MessageService(
             TicketId = ticket.Id,
             Direction = MessageDirections.Out,
             Visibility = visibility,
-            AuthorKind = callers.Current?.Kind == PrincipalKind.User ? AuthorKinds.User : AuthorKinds.Agent,
-            AuthorId = callers.Current?.Id,
+            AuthorKind = automatic ? AuthorKinds.System : callers.Current?.Kind == PrincipalKind.User ? AuthorKinds.User : AuthorKinds.Agent,
+            AuthorId = automatic ? null : callers.Current?.Id,
             SentAt = now,
         };
         message.BodyFileId = await bodies.StoreAsync(message.Id, text, cancellationToken).ConfigureAwait(false);
