@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Helpdesk.Application;
@@ -417,6 +418,76 @@ public sealed class EfArticleStore(EolentDbContext context) : IArticleStore
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int minMatches, string? preferredLanguage, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        if (terms.Count == 0)
+        {
+            return [];
+        }
+
+        var articles = context.Set<Article>().AsNoTracking().Where(static a => a.State == ArticleStates.Published && a.SearchText != null);
+        if (visibilities is not null)
+        {
+            var allowed = visibilities.ToList();
+            articles = articles.Where(a => allowed.Contains(a.Visibility));
+        }
+
+        // The number of words the article holds, as one sum of 0/1 terms the database can count and sort by.
+        var parameter = Expression.Parameter(typeof(Article), "a");
+        var search = Expression.Property(parameter, nameof(Article.SearchText));
+        var contains = typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!;
+        Expression matches = Expression.Constant(0);
+        foreach (var term in terms)
+        {
+            var one = Expression.Condition(Expression.Call(search, contains, Expression.Constant(term)), Expression.Constant(1), Expression.Constant(0));
+            matches = Expression.Add(matches, one);
+        }
+
+        var count = Expression.Lambda<Func<Article, int>>(matches, parameter);
+        var enough = Expression.Lambda<Func<Article, bool>>(Expression.GreaterThanOrEqual(matches, Expression.Constant(Math.Max(1, minMatches))), parameter);
+        return await articles
+            .Where(enough)
+            .OrderBy(a => a.Language == preferredLanguage ? 0 : 1)
+            .ThenByDescending(count)
+            .ThenBy(static a => a.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task CountAsync(Guid articleId, ArticleCounter counter, CancellationToken cancellationToken)
+    {
+        if (context.Database.IsRelational())
+        {
+            // One statement in the database: no lost count when two readers come at once, and the row's version stays, so an editor's change does not conflict.
+            var rows = context.Set<Article>().Where(a => a.Id == articleId);
+            _ = counter switch
+            {
+                ArticleCounter.Views => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.Views, a => a.Views + 1), cancellationToken).ConfigureAwait(false),
+                ArticleCounter.HelpfulYes => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.HelpfulYes, a => a.HelpfulYes + 1), cancellationToken).ConfigureAwait(false),
+                _ => await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.HelpfulNo, a => a.HelpfulNo + 1), cancellationToken).ConfigureAwait(false),
+            };
+            return;
+        }
+
+        var article = await context.Set<Article>().SingleAsync(a => a.Id == articleId, cancellationToken).ConfigureAwait(false);
+        switch (counter)
+        {
+            case ArticleCounter.Views:
+                article.Views++;
+                break;
+            case ArticleCounter.HelpfulYes:
+                article.HelpfulYes++;
+                break;
+            default:
+                article.HelpfulNo++;
+                break;
+        }
     }
 
     /// <inheritdoc />

@@ -388,6 +388,14 @@
       "entity": "Article"
     },
     {
+      "operationId": "helpdeskArticlesSuggest",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/articles/suggestions",
+      "description": "Up to five articles the caller may read that fit a text, the best fit first, without their text (PRD KB3): subject and text hold what a requester writes when opening a ticket, language puts that language first. Nothing is stored.",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
       "operationId": "helpdeskArticlesGet",
       "method": "GET",
       "path": "/api/v1/helpdesk/articles/{articleId}",
@@ -405,11 +413,27 @@
       "entity": "Article"
     },
     {
+      "operationId": "helpdeskArticlesOpened",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/articles/{articleId}/actions/opened",
+      "description": "Count that the caller opened a published article (PRD KB4); 404 for a draft or an article the caller may not read. It changes no other property, so it needs no If-Match and never conflicts with an editor.",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
       "operationId": "helpdeskArticlesPublish",
       "method": "POST",
       "path": "/api/v1/helpdesk/articles/{articleId}/actions/publish",
       "description": "Publish the working copy as a new version, kept with who published it and when; an article without a text is refused (422), and one whose working copy has not changed since its last version gets no new version.",
       "permission": "Helpdesk.Articles.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
+    },
+    {
+      "operationId": "helpdeskArticlesRate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/articles/{articleId}/actions/rate",
+      "description": "Count the caller's answer to \"was this helpful?\" (helpful: true or false) on a published article (PRD KB4); 404 for a draft or an article the caller may not read. An answer is a signal, not a vote: a caller who answers twice counts twice.",
       "tenancy": "tenantScoped",
       "entity": "Article"
     },
@@ -645,6 +669,15 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsArticleSuggestions",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/article-suggestions",
+      "description": "Up to five articles the caller may read that fit the subject and the first public message of a ticket, the best fit first, without their text (PRD KB3). language puts that language first. Nothing is stored.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Article"
     },
     {
       "operationId": "helpdeskTicketsHistory",

@@ -71,6 +71,23 @@ public sealed record ArticleFilter(IReadOnlyCollection<string>? Visibilities, bo
 /// <param name="HasDraftChanges">Whether the working copy differs from the published version; only a manager is told.</param>
 public sealed record ArticleView(Article Article, string Title, string? Body, bool HasDraftChanges);
 
+/// <summary>What a reader sends to say whether an article helped (PRD KB4).</summary>
+/// <param name="Helpful">Whether it helped.</param>
+public sealed record RateArticle(bool? Helpful);
+
+/// <summary>The counters of an article (PRD KB4).</summary>
+public enum ArticleCounter
+{
+    /// <summary>The article was opened.</summary>
+    Views,
+
+    /// <summary>A reader found it helpful.</summary>
+    HelpfulYes,
+
+    /// <summary>A reader did not find it helpful.</summary>
+    HelpfulNo,
+}
+
 /// <summary>The persistence the knowledge base needs.</summary>
 public interface IArticleStore
 {
@@ -88,6 +105,15 @@ public interface IArticleStore
 
     /// <summary>The articles that match, at most <paramref name="limit"/>.</summary>
     Task<IReadOnlyList<Article>> ListAsync(ArticleFilter filter, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The published articles with a visibility in <paramref name="visibilities"/> (null for all) whose search text holds at least <paramref name="minMatches"/> of the lower-case <paramref name="terms"/>, the best first
+    /// (the <paramref name="preferredLanguage"/>, then the most terms), at most <paramref name="limit"/>. The cut is made after that order, so the best matches are never the ones dropped.
+    /// </summary>
+    Task<IReadOnlyList<Article>> FindCandidatesAsync(IReadOnlyCollection<string>? visibilities, IReadOnlyList<string> terms, int minMatches, string? preferredLanguage, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Adds one to a counter of the article. A relational store does it in the database in one step, so two readers at once both count and no editor's change conflicts; it needs no commit there.</summary>
+    Task CountAsync(Guid articleId, ArticleCounter counter, CancellationToken cancellationToken);
 
     /// <summary>One tracked article, or null.</summary>
     Task<Article?> GetAsync(Guid id, CancellationToken cancellationToken);
@@ -184,12 +210,24 @@ public sealed partial class ArticleService(
     private const int SlugLength = 150;
     private const int SearchChars = 4000;
     private const int MaxTerms = 8;
+    private const int SuggestTerms = 12;
+    private const int SuggestCandidates = 200;
+    private const int MaxSuggested = 5;
+    private const int SuggestTextChars = 2000;
+    private const int SuggestSubjectChars = 500;
     private const int MaxNames = 10;
     private const int NameLength = 100;
     private const int NamesColumn = 2000;
 
     // A support user is anyone who holds one of these; a requester holds Helpdesk.Requester (PRD KB2).
     private static readonly string[] SupportPermissions = ["Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", Manage];
+
+    // Words that say nothing about a problem; a suggestion looks for the others (PRD KB3).
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
+    {
+        "the", "and", "for", "with", "that", "this", "have", "has", "are", "was", "were", "not", "you", "your", "can", "how", "what", "from", "but", "when", "why", "does", "did", "will", "please", "hello", "thanks",
+        "jak", "pro", "aby", "nebo", "ale", "ten", "tato", "tento", "byl", "byla", "jsem", "jsme", "mám", "mam", "nemohu", "není", "neni", "když", "kdyz", "proč", "proc", "dobrý", "den", "děkuji", "prosím", "prosim",
+    };
 
     // Not escaping non-ASCII keeps the stored names short (a name is at most 100 characters, so ten names fit the column).
     private static readonly JsonSerializerOptions NamesJson = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -199,6 +237,9 @@ public sealed partial class ArticleService(
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SlugPattern();
+
+    [GeneratedRegex(@"[^\p{L}\p{N}]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex WordPattern();
 
     private sealed record Access(bool Manager, IReadOnlyCollection<string>? Visibilities);
 
@@ -482,6 +523,75 @@ public sealed partial class ArticleService(
         ArgumentNullException.ThrowIfNull(article);
         var version = await store.GetVersionAsync(article.Id, versionId, cancellationToken).ConfigureAwait(false) ?? throw EolentException.NotFound();
         return (version, await bodies.ReadAsync(article.Id, version.BodyFileId, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Up to five articles the caller may read that fit a ticket's <paramref name="subject"/> and first message <paramref name="text"/> (PRD KB3): published articles that hold the words of the text, the best fit first,
+    /// the reader's <paramref name="language"/> before the others. A word that is very common (a small list of English and Czech ones) and one shorter than three letters is left out, and when the text has two words or more
+    /// an article must hold at least two of them. The text is read as far as 2000 characters. Nothing is stored.
+    /// </summary>
+    public async Task<IReadOnlyList<ArticleView>> SuggestAsync(string? subject, string? text, string? language, CancellationToken cancellationToken)
+    {
+        var access = await AccessAsync(cancellationToken).ConfigureAwait(false);
+        var preferred = HelpdeskText.Clean(language)?.ToLowerInvariant();
+        if (preferred is not null && !LanguageTag().IsMatch(preferred))
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("language")]);
+        }
+
+        var all = (subject is { Length: > SuggestSubjectChars } ? subject[..SuggestSubjectChars] : subject ?? string.Empty) + " " + (text is { Length: > SuggestTextChars } ? text[..SuggestTextChars] : text ?? string.Empty);
+        var terms = WordPattern().Split(all.ToLowerInvariant())
+            .Where(static w => w.Length is >= 3 and <= 40 && !StopWords.Contains(w))
+            .Distinct(StringComparer.Ordinal)
+            .Take(SuggestTerms)
+            .ToList();
+        if (terms.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = await store.FindCandidatesAsync(access.Visibilities, terms, Math.Min(2, terms.Count), preferred, SuggestCandidates, cancellationToken).ConfigureAwait(false);
+        return [.. candidates
+            .Select(a => (Article: a, Score: Score(a, terms)))
+            .OrderBy(x => x.Article.Language == preferred ? 0 : 1)
+            .ThenByDescending(static x => x.Score)
+            .ThenBy(static x => x.Article.PublishedTitle, StringComparer.Ordinal)
+            .ThenBy(static x => x.Article.Id)
+            .Take(MaxSuggested)
+            .Select(x => Show(x.Article, access.Manager, publishedView: true, body: null))];
+    }
+
+    /// <summary>Counts that a reader opened a published article (PRD KB4); a draft, or an article the caller may not read, is not found. It changes nothing else of the article.</summary>
+    public async Task CountOpenedAsync(Article article, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(article);
+        await CountAsync(article, ArticleCounter.Views, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Counts a reader's answer to "was this helpful?" (PRD KB4); a draft, or an article the caller may not read, is not found. A reader who answers twice counts twice: the counters are a signal, not a vote.</summary>
+    public async Task RateAsync(Article article, bool helpful, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(article);
+        await CountAsync(article, helpful ? ArticleCounter.HelpfulYes : ArticleCounter.HelpfulNo, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CountAsync(Article article, ArticleCounter counter, CancellationToken cancellationToken)
+    {
+        if (article.State != ArticleStates.Published)
+        {
+            throw EolentException.NotFound();
+        }
+
+        await store.CountAsync(article.Id, counter, cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static int Score(Article article, List<string> terms)
+    {
+        // The search text starts with the title, so a word of the title counts once, as every other word; the title only breaks a tie between equal counts (a second look at the same words, scaled below one word).
+        var search = article.SearchText ?? string.Empty;
+        var title = (article.PublishedTitle ?? string.Empty).ToLowerInvariant();
+        return (terms.Count(t => search.Contains(t, StringComparison.Ordinal)) * 100) + terms.Count(t => title.Contains(t, StringComparison.Ordinal));
     }
 
     /// <summary>Whether the caller holds <c>Helpdesk.Articles.Manage</c>.</summary>
