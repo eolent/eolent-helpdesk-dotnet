@@ -590,7 +590,7 @@ public sealed class EfTriggerStore(EolentDbContext context) : ITriggerStore
 
     /// <inheritdoc />
     public async Task<int> NextSortOrderAsync(CancellationToken cancellationToken)
-        => await context.Set<Trigger>().AnyAsync(cancellationToken).ConfigureAwait(false) ? await context.Set<Trigger>().MaxAsync(static t => t.SortOrder, cancellationToken).ConfigureAwait(false) + 10 : 10;
+        => (await context.Set<Trigger>().Select(static t => (int?)t.SortOrder).MaxAsync(cancellationToken).ConfigureAwait(false) ?? 0) + 10;
 
     /// <inheritdoc />
     public void Add(Trigger trigger) => context.Set<Trigger>().Add(trigger);

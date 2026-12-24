@@ -146,7 +146,7 @@ public interface ITriggerStore
 }
 
 /// <summary>The trigger use cases (PRD TR1): data a tenant administrator keeps, checked when it is written so that a trigger that cannot run is refused rather than found out later.</summary>
-public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISavedReplyStore savedReplies, IPrincipalDirectory directory, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
+public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISavedReplyStore savedReplies, OptionService options, IPrincipalDirectory directory, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
 {
     /// <summary>The most actions of one trigger.</summary>
     public const int MaxActions = 10;
@@ -217,7 +217,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
     {
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(request);
-        var action = "update";
+        var enabledChanged = false;
         if (request.Name is not null)
         {
             var name = CheckName(request.Name);
@@ -253,16 +253,22 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
         if (request.Enabled is { } enabled && enabled != trigger.Enabled)
         {
             trigger.Enabled = enabled;
-            action = enabled ? "enable" : "disable";
+            enabledChanged = true;
         }
 
-        if (trigger.Enabled)
+        if (enabledChanged && trigger.Enabled)
         {
             trigger.DisabledReason = null;
         }
 
         trigger.UpdatedAt = time.GetUtcNow();
-        audit.RecordAction(Module, Entity, trigger.Id.ToString(), action);
+        audit.RecordAction(Module, Entity, trigger.Id.ToString(), "update");
+        if (enabledChanged)
+        {
+            // Switching is audited as such, besides the change itself, so that a request that does both leaves both entries.
+            audit.RecordAction(Module, Entity, trigger.Id.ToString(), trigger.Enabled ? "enable" : "disable");
+        }
+
         await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -309,6 +315,16 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
             throw new EolentValidationException([ValidationItem.Invalid("condition.tag")]);
         }
 
+        if (clean.Category is { } categories)
+        {
+            // A condition may name a category that was deactivated since (tickets keep it), but never one the tenant never had.
+            var known = (await options.ListAsync(OptionKinds.Category, includeInactive: true, cancellationToken).ConfigureAwait(false)).Select(static o => o.Code).ToHashSet(StringComparer.Ordinal);
+            if (categories.Any(c => !known.Contains(c)))
+            {
+                throw new EolentValidationException([ValidationItem.Invalid("condition.category")]);
+            }
+        }
+
         foreach (var team in clean.TeamId ?? [])
         {
             await RequireTeamAsync(team, "condition.teamId", cancellationToken).ConfigureAwait(false);
@@ -353,7 +369,7 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
             case TriggerActionTypes.SetPriority:
                 return new TriggerAction(type, Value: Pick([action.Value ?? string.Empty], "actions.value", TicketPriorities.All)[0]);
             case TriggerActionTypes.SetCategory:
-                return new TriggerAction(type, Value: action.Value is null ? null : Codes([action.Value], "actions.value")[0]);
+                return new TriggerAction(type, Value: await options.RequireActiveAsync(OptionKinds.Category, HelpdeskText.Clean(action.Value), "actions.value", cancellationToken).ConfigureAwait(false));
             case TriggerActionTypes.SetTeam:
                 if (action.TeamId is { } team)
                 {

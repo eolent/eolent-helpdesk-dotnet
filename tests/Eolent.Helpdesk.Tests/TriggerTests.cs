@@ -27,6 +27,8 @@ public sealed class TriggerTests
 
     private static readonly string[] UrgentPriorities = ["urgent", "high"];
 
+    private static readonly string[] QuestionCategory = ["question"];
+
     private static readonly string[] BillingTag = ["Billing"];
 
     private static readonly object[] Tag = [new { type = "addTag", label = "vip" }];
@@ -46,7 +48,7 @@ public sealed class TriggerTests
         {
             name = "  Urgent billing  ",
             @event = "created",
-            condition = new { priority = UrgentPriorities, teamId = new[] { team }, tag = BillingTag, assigned = false, subjectContains = " invoice " },
+            condition = new { priority = UrgentPriorities, teamId = new[] { team }, tag = BillingTag, category = QuestionCategory, assigned = false, subjectContains = " invoice " },
             actions = new object[]
             {
                 new { type = "setStatus", value = "open" },
@@ -56,6 +58,7 @@ public sealed class TriggerTests
                 new { type = "addNote", text = "Check the contract." },
                 new { type = "sendSavedReply", savedReplyId = reply },
                 new { type = "notify", userIds = new[] { HelpdeskHost.Bob }, text = "Urgent invoice" },
+                new { type = "setCategory", value = "problem" },
             },
         });
         Assert.Equal(HttpStatusCode.Created, made.StatusCode);
@@ -63,7 +66,7 @@ public sealed class TriggerTests
         Assert.Equal("Urgent billing", trigger.GetProperty("name").GetString());
         Assert.True(trigger.GetProperty("enabled").GetBoolean());
         Assert.Equal(10, trigger.GetProperty("sortOrder").GetInt32());
-        Assert.Equal(7, trigger.GetProperty("actions").GetArrayLength());
+        Assert.Equal(8, trigger.GetProperty("actions").GetArrayLength());
         Assert.Equal("Escalated", trigger.GetProperty("actions")[3].GetProperty("label").GetString());
         Assert.Equal("invoice", trigger.GetProperty("condition").GetProperty("subjectContains").GetString());
         Assert.False(trigger.GetProperty("condition").GetProperty("assigned").GetBoolean());
@@ -92,6 +95,8 @@ public sealed class TriggerTests
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"actions\":[{\"type\":\"addTag\",\"label\":\"a/b\"}]}")]
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"actions\":[{\"type\":\"addTag\",\"label\":\"a\",\"colour\":\"red\"}]}")]
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"actions\":[{\"type\":\"notify\",\"text\":\"hi\"}]}")]
+    [InlineData("{\"name\":\"x\",\"event\":\"created\",\"actions\":[{\"type\":\"setCategory\",\"value\":\"nonesuch\"}]}")]
+    [InlineData("{\"name\":\"x\",\"event\":\"created\",\"condition\":{\"category\":[\"nonesuch\"]},\"actions\":[{\"type\":\"addTag\",\"label\":\"a\"}]}")]
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"condition\":{\"priority\":[\"huge\"]},\"actions\":[{\"type\":\"addTag\",\"label\":\"a\"}]}")]
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"condition\":{\"status\":[]},\"actions\":[{\"type\":\"addTag\",\"label\":\"a\"}]}")]
     [InlineData("{\"name\":\"x\",\"event\":\"created\",\"condition\":{\"colour\":[\"red\"]},\"actions\":[{\"type\":\"addTag\",\"label\":\"a\"}]}")]
