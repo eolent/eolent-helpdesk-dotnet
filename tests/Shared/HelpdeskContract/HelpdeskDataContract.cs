@@ -455,6 +455,24 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "TR1")]
+    public async Task A_trigger_name_is_unique_per_tenant_and_the_longest_condition_and_actions_fit()
+    {
+        await using var host = NewHost();
+        Task AddAsync(Guid tenant, string key) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Trigger>().Add(new Trigger { Id = Guid.NewGuid(), Name = key, NameKey = key, Event = TriggerEvents.Created, Condition = new string('c', 2000), Actions = new string('a', 4000), CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA, "raise");
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA, "raise"));
+        await AddAsync(TenantB, "raise");
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {
