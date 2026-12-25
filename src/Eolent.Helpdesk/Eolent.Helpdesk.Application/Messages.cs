@@ -183,6 +183,49 @@ public sealed class MessageService(
         return message;
     }
 
+    /// <summary>
+    /// Adds the requester's own answer from the portal (PRD PO1): a public message that comes in, authored by the requester. It moves a ticket that waits or is solved back to <c>open</c>, runs the
+    /// requester-message triggers, and commits unless <paramref name="commit"/> is false (a new ticket's first message commits with the ticket). A closed ticket takes none.
+    /// </summary>
+    public async Task<TicketMessage> AddRequesterMessageAsync(Ticket ticket, string? body, bool commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        var text = CheckBody(body);
+        RefuseClosed(ticket);
+        var now = time.GetUtcNow();
+        var message = new TicketMessage
+        {
+            Id = ids.NewId(),
+            TicketId = ticket.Id,
+            Direction = MessageDirections.In,
+            Visibility = MessageVisibilities.Public,
+            AuthorKind = AuthorKinds.Requester,
+            AuthorId = callers.Current?.Id,
+            SentAt = now,
+        };
+        message.BodyFileId = await bodies.StoreAsync(message.Id, text, cancellationToken).ConfigureAwait(false);
+        store.Add(message);
+        if (ticket.Status is TicketStatuses.WaitingForRequester or TicketStatuses.WaitingForThirdParty or TicketStatuses.Solved)
+        {
+            ticketService.ApplyStatus(ticket, TicketStatuses.Open);
+            await ticketService.MeasureBusinessAsync(ticket, false, true, cancellationToken).ConfigureAwait(false);
+        }
+
+        ticket.LastMessageAt = now;
+        ticket.UpdatedAt = now;
+        await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
+        message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
+        audit.RecordAction(Module, Entity, message.Id.ToString(), "portal-reply");
+        outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());
+        await triggers.Value.RunAsync(ticket, TriggerEvents.RequesterMessage, message.Id.ToString("N"), null, cancellationToken).ConfigureAwait(false);
+        if (commit)
+        {
+            await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return message;
+    }
+
     /// <summary>Adds an internal note written by a trigger in the caller's unit of work, without committing (PRD TR1): the author is the system, never the caller.</summary>
     public async Task<TicketMessage> AddAutomaticNoteAsync(Ticket ticket, string text, CancellationToken cancellationToken)
     {

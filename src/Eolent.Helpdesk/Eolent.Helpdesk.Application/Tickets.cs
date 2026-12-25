@@ -627,7 +627,8 @@ public sealed class TicketService(
 
     private static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 
-    private static string CheckSubject(string? subject)
+    /// <summary>The subject as the module stores it, or a validation error.</summary>
+    public static string CheckSubject(string? subject)
     {
         var clean = HelpdeskText.Clean(subject);
         return clean is null || clean.Length > SubjectLength ? throw new EolentValidationException([ValidationItem.Invalid("subject")]) : clean;

@@ -643,6 +643,60 @@
       "entity": "Option"
     },
     {
+      "operationId": "helpdeskPortalTicketsList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/portal/tickets",
+      "description": "The caller's own tickets, newest first (limit up to 100, default 50): the requester's view, without assignee, team, priority or times.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskPortalTicketsOpen",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/portal/tickets",
+      "description": "Open a ticket for the caller on the channel portal, with a subject and the first message.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskPortalTicketsGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/portal/tickets/{ticketId}",
+      "description": "One of the caller's own tickets; a ticket of someone else is 404.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskPortalTicketsSolve",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/portal/tickets/{ticketId}/actions/solve",
+      "description": "The requester marks their own ticket solved. A closed ticket is refused with 409.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskPortalTicketsMessages",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/portal/tickets/{ticketId}/messages",
+      "description": "The public conversation of one of the caller's own tickets, oldest first, a page at a time. Internal notes and messages from strangers are never shown.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskPortalTicketsAnswer",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/portal/tickets/{ticketId}/messages",
+      "description": "The requester answers their own ticket. A ticket that waits or is solved moves back to open. A closed ticket is refused with 409.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "TicketMessage"
+    },
+    {
       "operationId": "helpdeskReportsBacklog",
       "method": "GET",
       "path": "/api/v1/helpdesk/reports/backlog",
