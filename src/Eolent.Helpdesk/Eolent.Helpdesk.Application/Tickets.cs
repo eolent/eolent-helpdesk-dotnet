@@ -34,7 +34,8 @@ public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
 /// <param name="Priorities">Any of these priorities (a view).</param>
 /// <param name="Categories">Any of these category codes (a view).</param>
 /// <param name="TeamIds">Any of these teams (a view); an empty list matches nothing.</param>
-public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null, string? Tag = null, IReadOnlyCollection<string>? Statuses = null, IReadOnlyCollection<string>? Priorities = null, IReadOnlyCollection<string>? Categories = null, IReadOnlyCollection<Guid>? TeamIds = null);
+/// <param name="ExcludeErased">Leave out tickets whose personal data was erased (the portal).</param>
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null, string? Tag = null, IReadOnlyCollection<string>? Statuses = null, IReadOnlyCollection<string>? Priorities = null, IReadOnlyCollection<string>? Categories = null, IReadOnlyCollection<Guid>? TeamIds = null, bool ExcludeErased = false);
 
 /// <summary>A page of tickets, newest first.</summary>
 public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
@@ -627,7 +628,8 @@ public sealed class TicketService(
 
     private static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 
-    private static string CheckSubject(string? subject)
+    /// <summary>The subject as the module stores it, or a validation error.</summary>
+    public static string CheckSubject(string? subject)
     {
         var clean = HelpdeskText.Clean(subject);
         return clean is null || clean.Length > SubjectLength ? throw new EolentValidationException([ValidationItem.Invalid("subject")]) : clean;

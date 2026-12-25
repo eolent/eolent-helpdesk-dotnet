@@ -47,8 +47,8 @@ public sealed record MessagePage(IReadOnlyList<MessageView> Items, bool HasMore)
 /// <summary>The persistence the message use cases need.</summary>
 public interface IMessageStore
 {
-    /// <summary>A page of the messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out.</summary>
-    Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken);
+    /// <summary>A page of the messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out and <paramref name="withStrangers"/> false leaves out the messages of strangers.</summary>
+    Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, bool withStrangers, int limit, MessagePosition? after, CancellationToken cancellationToken);
 
     /// <summary>Starts tracking a message.</summary>
     void Add(TicketMessage message);
@@ -183,6 +183,49 @@ public sealed class MessageService(
         return message;
     }
 
+    /// <summary>
+    /// Adds the requester's own answer from the portal (PRD PO1): a public message that comes in, authored by the requester. It moves a ticket that waits or is solved back to <c>open</c>, runs the
+    /// requester-message triggers, and commits unless <paramref name="commit"/> is false (a new ticket's first message commits with the ticket). A closed ticket takes none.
+    /// </summary>
+    public async Task<TicketMessage> AddRequesterMessageAsync(Ticket ticket, string? body, bool commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        var text = CheckBody(body);
+        RefuseClosed(ticket);
+        var now = time.GetUtcNow();
+        var message = new TicketMessage
+        {
+            Id = ids.NewId(),
+            TicketId = ticket.Id,
+            Direction = MessageDirections.In,
+            Visibility = MessageVisibilities.Public,
+            AuthorKind = AuthorKinds.Requester,
+            AuthorId = callers.Current?.Id,
+            SentAt = now,
+        };
+        message.BodyFileId = await bodies.StoreAsync(message.Id, text, cancellationToken).ConfigureAwait(false);
+        store.Add(message);
+        if (ticket.Status is TicketStatuses.WaitingForRequester or TicketStatuses.WaitingForThirdParty or TicketStatuses.Solved)
+        {
+            ticketService.ApplyStatus(ticket, TicketStatuses.Open);
+            await ticketService.MeasureBusinessAsync(ticket, false, true, cancellationToken).ConfigureAwait(false);
+        }
+
+        ticket.LastMessageAt = now;
+        ticket.UpdatedAt = now;
+        await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Message, cancellationToken).ConfigureAwait(false);
+        message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
+        audit.RecordAction(Module, Entity, message.Id.ToString(), "portal-reply");
+        outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());
+        await triggers.Value.RunAsync(ticket, TriggerEvents.RequesterMessage, message.Id.ToString("N"), null, cancellationToken).ConfigureAwait(false);
+        if (commit)
+        {
+            await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return message;
+    }
+
     /// <summary>Adds an internal note written by a trigger in the caller's unit of work, without committing (PRD TR1): the author is the system, never the caller.</summary>
     public async Task<TicketMessage> AddAutomaticNoteAsync(Ticket ticket, string text, CancellationToken cancellationToken)
     {
@@ -207,9 +250,9 @@ public sealed class MessageService(
     /// A page of the messages of a ticket with their text, oldest first; the notes only when <paramref name="includeNotes"/> (the support side). Opening a text is an audit entry of the files module, so a
     /// page is small on purpose.
     /// </summary>
-    public async Task<MessagePage> ReadAsync(Guid ticketId, bool includeNotes, int limit, MessagePosition? after, CancellationToken cancellationToken)
+    public async Task<MessagePage> ReadAsync(Guid ticketId, bool includeNotes, int limit, MessagePosition? after, CancellationToken cancellationToken, bool withStrangers = true)
     {
-        var rows = await store.GetAsync(ticketId, !includeNotes, limit, after, cancellationToken).ConfigureAwait(false);
+        var rows = await store.GetAsync(ticketId, !includeNotes, withStrangers, limit, after, cancellationToken).ConfigureAwait(false);
         var views = new List<MessageView>(rows.Items.Count);
         foreach (var row in rows.Items)
         {

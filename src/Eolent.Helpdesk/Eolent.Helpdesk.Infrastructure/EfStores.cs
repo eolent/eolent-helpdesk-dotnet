@@ -193,6 +193,11 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
             tickets = tickets.Where(t => t.RequesterId == requester);
         }
 
+        if (filter.ExcludeErased)
+        {
+            tickets = tickets.Where(static t => t.ErasedAt == null);
+        }
+
         return tickets;
     }
 }
@@ -244,12 +249,17 @@ public sealed class EfOptionStore(EolentDbContext context) : IOptionStore
 public sealed class EfMessageStore(EolentDbContext context) : IMessageStore
 {
     /// <inheritdoc />
-    public async Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken)
+    public async Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, bool withStrangers, int limit, MessagePosition? after, CancellationToken cancellationToken)
     {
         var messages = context.Set<TicketMessage>().AsNoTracking().Where(m => m.TicketId == ticketId);
         if (publicOnly)
         {
             messages = messages.Where(static m => m.Visibility == MessageVisibilities.Public);
+        }
+
+        if (!withStrangers)
+        {
+            messages = messages.Where(static m => !m.FromStranger);
         }
 
         if (after is not null)

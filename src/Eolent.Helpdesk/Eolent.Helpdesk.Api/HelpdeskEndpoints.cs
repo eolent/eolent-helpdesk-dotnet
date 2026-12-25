@@ -46,6 +46,18 @@ public sealed record TicketResponse(
     long? ResolutionBusinessSeconds = null,
     DateTimeOffset? ErasedAt = null);
 
+/// <summary>A ticket as its requester sees it in the portal (PRD PO1): no assignee, team, priority, due times or measured times.</summary>
+public sealed record PortalTicketResponse(Guid Id, long Number, string Subject, string Status, string? Category, DateTimeOffset CreatedAt, DateTimeOffset LastMessageAt, DateTimeOffset? SolvedAt, DateTimeOffset? ClosedAt, string Version);
+
+/// <summary>The caller's own tickets, newest first.</summary>
+public sealed record PortalTicketListResponse(IReadOnlyList<PortalTicketResponse> Items);
+
+/// <summary>A public message as its requester sees it: no author id.</summary>
+public sealed record PortalMessageResponse(Guid Id, string Direction, string AuthorKind, DateTimeOffset SentAt, string? Body);
+
+/// <summary>A page of the public messages of a ticket.</summary>
+public sealed record PortalMessageListResponse(IReadOnlyList<PortalMessageResponse> Items, string? NextCursor);
+
 /// <summary>The envelope of a list of tickets (spec/api-conventions.md section 5).</summary>
 public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, string? NextCursor, int? TotalCount = null);
 
@@ -245,6 +257,42 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsHistory", Tenancy.TenantScoped, "Ticket", "The changes of a ticket (status, priority, assignee, category, company), oldest first.")
             .Produces<TicketHistoryResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/portal/tickets", (Func<HttpContext, PortalService, Task<IResult>>)PortalListAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsList", Tenancy.TenantScoped, "Ticket", "The caller's own tickets, newest first (limit up to 100, default 50): the requester's view, without assignee, team, priority or times.")
+            .Produces<PortalTicketListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/portal/tickets", (Func<HttpContext, PortalService, Task<IResult>>)PortalOpenAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsOpen", Tenancy.TenantScoped, "Ticket", "Open a ticket for the caller on the channel portal, with a subject and the first message.")
+            .Idempotent()
+            .Accepts<OpenPortalTicket>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<PortalTicketResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/portal/tickets/{ticketId}", (Func<string, HttpContext, PortalService, Task<IResult>>)PortalGetAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsGet", Tenancy.TenantScoped, "Ticket", "One of the caller's own tickets; a ticket of someone else is 404.")
+            .EmitsETag()
+            .Produces<PortalTicketResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/portal/tickets/{ticketId}/messages", (Func<string, HttpContext, PortalService, MessageService, ListCursorCodec, Task<IResult>>)PortalMessagesAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsMessages", Tenancy.TenantScoped, "TicketMessage", "The public conversation of one of the caller's own tickets, oldest first, a page at a time. Internal notes and messages from strangers are never shown.")
+            .EolentList(MessageSpec)
+            .Produces<PortalMessageListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/portal/tickets/{ticketId}/messages", (Func<string, HttpContext, PortalService, Task<IResult>>)PortalAnswerAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsAnswer", Tenancy.TenantScoped, "TicketMessage", "The requester answers their own ticket. A ticket that waits or is solved moves back to open. A closed ticket is refused with 409.")
+            .Idempotent()
+            .Accepts<PortalAnswer>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<PortalMessageResponse>(StatusCodes.Status201Created);
+        endpoints.MapPost("/api/v1/helpdesk/portal/tickets/{ticketId}/actions/solve", (Func<string, HttpContext, PortalService, Task<IResult>>)PortalSolveAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskPortalTicketsSolve", Tenancy.TenantScoped, "Ticket", "The requester marks their own ticket solved. A closed ticket is refused with 409.")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<PortalTicketResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/messages", (Func<string, HttpContext, TicketService, MessageService, ListCursorCodec, Task<IResult>>)ListMessagesAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTicketsMessages", Tenancy.TenantScoped, "TicketMessage", "The conversation of a ticket, oldest first, a page at a time (limit and cursor), with the public messages and the internal notes and the text of each.")
@@ -1318,6 +1366,12 @@ public static class HelpdeskEndpoints
     private static async Task<IResult> ListMessagesAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages, ListCursorCodec codec)
     {
         var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var (page, next) = await ReadMessagePageAsync(context, ticket, messages, codec, includeNotes: true).ConfigureAwait(false);
+        return Results.Json(new MessageListResponse([.. page.Items.Select(static v => Show(v.Message, v.Body))], next));
+    }
+
+    private static async Task<(MessagePage Page, string? Next)> ReadMessagePageAsync(HttpContext context, Ticket ticket, MessageService messages, ListCursorCodec codec, bool includeNotes, bool withStrangers = true)
+    {
         var request = ListQueryParser.Parse(context.Request, MessageSpec);
         if (request.Sort.Count != 1 || request.Sort[0].Property != "sentAt" || request.Sort[0].Descending)
         {
@@ -1337,10 +1391,61 @@ public static class HelpdeskEndpoints
             after = new MessagePosition(sent, id);
         }
 
-        var page = await messages.ReadAsync(ticket.Id, includeNotes: true, request.Limit, after, context.RequestAborted).ConfigureAwait(false);
+        var page = await messages.ReadAsync(ticket.Id, includeNotes, request.Limit, after, context.RequestAborted, withStrangers).ConfigureAwait(false);
         string? next = page.HasMore ? codec.Encode(MessageCursor, request, [MergePatch.Stamp(page.Items[^1].Message.SentAt), page.Items[^1].Message.Id.ToString()]) : null;
-        return Results.Json(new MessageListResponse([.. page.Items.Select(static v => Show(v.Message, v.Body))], next));
+        return (page, next);
     }
+
+    private static async Task<IResult> PortalListAsync(HttpContext context, PortalService portal)
+    {
+        var text = QueryText(context, "limit");
+        var limit = text is null ? 50 : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var l) && l is >= 1 and <= PortalService.MaxList ? l : throw new EolentValidationException([ValidationItem.InvalidParameter("limit")]);
+        return Results.Json(new PortalTicketListResponse([.. (await portal.ListAsync(limit, context.RequestAborted).ConfigureAwait(false)).Select(static t => ShowPortal(t))]));
+    }
+
+    private static async Task<IResult> PortalOpenAsync(HttpContext context, PortalService portal)
+    {
+        var request = await context.Request.ReadFromJsonAsync<OpenPortalTicket>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var ticket = await portal.OpenAsync(request, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Created($"/api/v1/helpdesk/portal/tickets/{ticket.Id}", ShowPortal(ticket));
+    }
+
+    private static async Task<IResult> PortalGetAsync(string ticketId, HttpContext context, PortalService portal)
+    {
+        var ticket = await portal.GetOwnAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(ShowPortal(ticket));
+    }
+
+    private static async Task<IResult> PortalMessagesAsync(string ticketId, HttpContext context, PortalService portal, MessageService messages, ListCursorCodec codec)
+    {
+        var ticket = await portal.GetOwnAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var (page, next) = await ReadMessagePageAsync(context, ticket, messages, codec, includeNotes: false, withStrangers: false).ConfigureAwait(false);
+        // A message from a stranger who knew the ticket's token is not the requester's conversation: the store leaves it out before any text is read.
+        return Results.Json(new PortalMessageListResponse([.. page.Items.Select(static v => new PortalMessageResponse(v.Message.Id, v.Message.Direction, v.Message.AuthorKind, v.Message.SentAt, v.Body))], next));
+    }
+
+    private static async Task<IResult> PortalAnswerAsync(string ticketId, HttpContext context, PortalService portal)
+    {
+        var ticket = await portal.GetOwnAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var request = await context.Request.ReadFromJsonAsync<PortalAnswer>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        var message = await portal.AnswerAsync(ticket, request, context.RequestAborted).ConfigureAwait(false);
+        return Results.Created($"/api/v1/helpdesk/portal/tickets/{ticket.Id}/messages", new PortalMessageResponse(message.Id, message.Direction, message.AuthorKind, message.SentAt, request.Body?.Trim()));
+    }
+
+    private static async Task<IResult> PortalSolveAsync(string ticketId, HttpContext context, PortalService portal)
+    {
+        var ticket = await portal.GetOwnAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(ticket);
+        await portal.SolveAsync(ticket, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(ShowPortal(ticket));
+    }
+
+    private static PortalTicketResponse ShowPortal(Ticket t) => new(t.Id, t.Number, t.Subject, t.Status, t.Category, t.CreatedAt, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version);
 
     private static async Task<IResult> ReplyAsync(string ticketId, HttpContext context, TicketService tickets, MessageService messages)
     {
