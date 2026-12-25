@@ -3360,6 +3360,613 @@
         }
       }
     },
+    "/api/v1/helpdesk/reports/due": {
+      "get": {
+        "operationId": "helpdeskReportsDue",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Due times in the range that were met, missed or are still waiting, and the tickets overdue now (PRD Q5). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+        "x-eolent-permission": "Helpdesk.Reports.Read",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Due times in the range that were met, missed or are still waiting, and the tickets overdue now (PRD Q5). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "firstResponse": {
+                      "type": "object",
+                      "properties": {
+                        "met": {
+                          "type": "integer"
+                        },
+                        "missed": {
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "met",
+                        "missed",
+                        "pending"
+                      ]
+                    },
+                    "resolution": {
+                      "type": "object",
+                      "properties": {
+                        "met": {
+                          "type": "integer"
+                        },
+                        "missed": {
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "met",
+                        "missed",
+                        "pending"
+                      ]
+                    },
+                    "overdueFirstResponse": {
+                      "type": "integer"
+                    },
+                    "overdueResolution": {
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "firstResponse",
+                    "resolution",
+                    "overdueFirstResponse",
+                    "overdueResolution",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/helpdesk/reports/satisfaction": {
+      "get": {
+        "operationId": "helpdeskReportsSatisfaction",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Good and bad ratings given in the range, the good share and the comments (PRD Q6). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+        "x-eolent-permission": "Helpdesk.Reports.Read",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Good and bad ratings given in the range, the good share and the comments (PRD Q6). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "good": {
+                      "type": "integer"
+                    },
+                    "bad": {
+                      "type": "integer"
+                    },
+                    "goodShare": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "comments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ticketId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "score": {
+                            "type": "string"
+                          },
+                          "comment": {
+                            "type": "string"
+                          },
+                          "ratedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "ticketId",
+                          "score",
+                          "comment",
+                          "ratedAt"
+                        ]
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "good",
+                    "bad",
+                    "goodShare",
+                    "comments",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/helpdesk/reports/time": {
+      "get": {
+        "operationId": "helpdeskReportsTime",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Logged minutes per person, team and company, and the billable minutes (PRD Q7). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+        "x-eolent-permission": "Helpdesk.Reports.Read",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Logged minutes per person, team and company, and the billable minutes (PRD Q7). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "minutes": {
+                      "type": "integer"
+                    },
+                    "billableMinutes": {
+                      "type": "integer"
+                    },
+                    "byUser": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "minutes": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "minutes"
+                        ]
+                      }
+                    },
+                    "byTeam": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/properties/byUser/items"
+                      }
+                    },
+                    "byCompany": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/properties/byUser/items"
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "minutes",
+                    "billableMinutes",
+                    "byUser",
+                    "byTeam",
+                    "byCompany",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/helpdesk/reports/times": {
+      "get": {
+        "operationId": "helpdeskReportsTimes",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "First response and resolution time, median and 90th percentile, in seconds, calendar and business hours (PRD Q4). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+        "x-eolent-permission": "Helpdesk.Reports.Read",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "First response and resolution time, median and 90th percentile, in seconds, calendar and business hours (PRD Q4). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "firstResponse": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "median": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "p90": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "median",
+                        "p90"
+                      ]
+                    },
+                    "firstResponseBusiness": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "median": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "p90": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "median",
+                        "p90"
+                      ]
+                    },
+                    "resolution": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "median": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "p90": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "median",
+                        "p90"
+                      ]
+                    },
+                    "resolutionBusiness": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "median": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "p90": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "median",
+                        "p90"
+                      ]
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "firstResponse",
+                    "firstResponseBusiness",
+                    "resolution",
+                    "resolutionBusiness",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/helpdesk/reports/volume": {
+      "get": {
+        "operationId": "helpdeskReportsVolume",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Tickets created and solved per day (UTC) and channel (PRD Q2). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+        "x-eolent-permission": "Helpdesk.Reports.Read",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tickets created and solved per day (UTC) and channel (PRD Q2). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "channel": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "integer"
+                          },
+                          "solved": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "channel",
+                          "created",
+                          "solved"
+                        ]
+                      }
+                    },
+                    "created": {
+                      "type": "integer"
+                    },
+                    "solved": {
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "created",
+                    "solved",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/helpdesk/saved-replies": {
       "get": {
         "operationId": "helpdeskSavedRepliesList",
