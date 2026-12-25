@@ -34,6 +34,9 @@ public static class HelpdeskSettings
     /// <summary>Days a ticket stays solved before the job closes it (PRD T2); default 7.</summary>
     public const string CloseDays = "Helpdesk.Close.Days";
 
+    /// <summary>Whether a solved ticket asks its requester for a rating (PRD SA1); default on.</summary>
+    public const string SatisfactionEnabled = "Helpdesk.Satisfaction.Enabled";
+
     /// <summary>The default of <see cref="CloseDays"/>.</summary>
     public const int DefaultCloseDays = 7;
 }

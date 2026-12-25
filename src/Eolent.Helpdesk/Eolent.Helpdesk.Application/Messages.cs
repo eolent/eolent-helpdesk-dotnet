@@ -135,6 +135,7 @@ public sealed class MessageService(
     IAuditTrail audit,
     IIdGenerator ids,
     Lazy<ITriggerRunner> triggers,
+    SatisfactionService satisfaction,
     TimeProvider time)
 {
     private const string Module = "helpdesk";
@@ -166,6 +167,10 @@ public sealed class MessageService(
         if (status is not null && statusChanged)
         {
             ticketService.ApplyStatus(ticket, status);
+            if (status == TicketStatuses.Solved)
+            {
+                await satisfaction.RequestAsync(ticket, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var first = ticketService.NoteFirstResponse(ticket);

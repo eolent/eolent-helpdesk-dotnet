@@ -25,6 +25,8 @@
   "Helpdesk.Time.UserOnly.Detail": "Time is logged by a user, not by an agent.",
   "Helpdesk.Time.NotOwn.Title": "Not your entry",
   "Helpdesk.Time.NotOwn.Detail": "The entry is another person's; changing it needs the permission to manage time entries.",
+  "Helpdesk.Rating.NotRequested.Title": "No rating asked for",
+  "Helpdesk.Rating.NotRequested.Detail": "The ticket was not asked for a rating: ratings are off, or it has not been solved.",
   "Helpdesk.Articles.SlugTaken.Title": "The address is taken",
   "Helpdesk.Articles.SlugTaken.Detail": "Another article of this language already has this slug.",
   "Helpdesk.Articles.VisibilityTooOpen.Title": "Too open for the category",
