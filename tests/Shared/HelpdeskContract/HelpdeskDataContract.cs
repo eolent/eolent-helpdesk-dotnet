@@ -645,8 +645,8 @@ public abstract class HelpdeskDataContract
         Assert.Single(await ReadAsync(s => s.TicketsAsync(all, ReportDate.Due, 100, CancellationToken.None)));
         Assert.Equal((0, 1), await ReadAsync(s => s.OverdueAsync(all, day.AddDays(3), CancellationToken.None)));
 
-        Assert.Equal(3, (await ReadAsync(s => s.BacklogTicketsAsync(all, 100, CancellationToken.None))).Count);
-        Assert.Equal(["open", "solved"], (await ReadAsync(s => s.BacklogChangesAsync(all, 100, CancellationToken.None))).Select(static c => c.ToValue!));
+        Assert.Equal(3, (await ReadAsync(s => s.BacklogTicketsAsync(all, all.ToInstant, 100, CancellationToken.None))).Count);
+        Assert.Equal(["open", "solved"], (await ReadAsync(s => s.BacklogChangesAsync(all, all.ToInstant, 100, CancellationToken.None))).Select(static c => c.ToValue!));
 
         var ratings = await ReadAsync(s => s.RatingsAsync(all, 100, CancellationToken.None));
         Assert.Equal(("good", "Fast"), (ratings.Single().Score, ratings.Single().Comment));

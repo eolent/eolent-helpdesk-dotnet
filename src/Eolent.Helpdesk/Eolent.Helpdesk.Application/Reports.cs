@@ -81,11 +81,11 @@ public interface IReportStore
     /// <summary>The ratings given in the range, newest first, at most <paramref name="limit"/>.</summary>
     Task<IReadOnlyList<ReportRating>> RatingsAsync(ReportQuery query, int limit, CancellationToken cancellationToken);
 
-    /// <summary>The tickets that can have been open on some day of the range (created before its end, not closed before its start), with their current values, at most <paramref name="limit"/>.</summary>
-    Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, int limit, CancellationToken cancellationToken);
+    /// <summary>The tickets that can have been open on some day of the range (created before <paramref name="until"/> (the later of the range's end and now), not closed before the range's start), with their current values, at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken);
 
     /// <summary>The status and team changes of those tickets, oldest first, at most <paramref name="limit"/>.</summary>
-    Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken);
 
     /// <summary>The time entries of the range, at most <paramref name="limit"/>.</summary>
     Task<IReadOnlyList<ReportTime>> TimeAsync(ReportQuery query, int limit, CancellationToken cancellationToken);
@@ -157,7 +157,7 @@ public sealed record BacklogNowAge(string Band, int Count);
 /// <summary>The backlog now.</summary>
 public sealed record BacklogNow(DateTimeOffset At, int Open, IReadOnlyList<BacklogNowStatus> ByStatus, IReadOnlyList<BacklogNowTeam> ByTeam, IReadOnlyList<BacklogNowAge> ByAge);
 
-/// <summary>The backlog report (PRD Q3): at the end of each day of the range, and now.</summary>
+/// <summary>The backlog report (PRD Q3): at the end of each day of the range, and now. When <c>Truncated</c> is true, the days after the cut-off may be inaccurate.</summary>
 public sealed record BacklogReport(IReadOnlyList<BacklogPoint> Days, BacklogNow Now, bool Truncated);
 
 /// <summary>The reports (PRD Q1 to Q7): computed from the stored tickets for a range, read-only, nothing stored.</summary>
@@ -211,8 +211,10 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
             throw new EolentValidationException([ValidationItem.InvalidParameter("to")]);
         }
 
-        var (tickets, ticketsCut) = Cap(await store.BacklogTicketsAsync(query, MaxRows + 1, cancellationToken).ConfigureAwait(false));
-        var (changes, changesCut) = Cap(await store.BacklogChangesAsync(query, MaxBacklogChanges + 1, cancellationToken).ConfigureAwait(false), MaxBacklogChanges);
+        var nowInstant = time.GetUtcNow();
+        var until = nowInstant > query.ToInstant ? nowInstant : query.ToInstant;
+        var (tickets, ticketsCut) = Cap(await store.BacklogTicketsAsync(query, until, MaxRows + 1, cancellationToken).ConfigureAwait(false));
+        var (changes, changesCut) = Cap(await store.BacklogChangesAsync(query, until, MaxBacklogChanges + 1, cancellationToken).ConfigureAwait(false), MaxBacklogChanges);
         var history = changes.ToLookup(static c => (c.TicketId, c.Field));
         var rows = tickets.Select(t => new BacklogRow(t, [.. history[(t.Id, TicketFields.Status)].OrderBy(static c => c.ChangedAt)], [.. history[(t.Id, TicketFields.Team)].OrderBy(static c => c.ChangedAt)])).ToList();
         var days = new List<BacklogPoint>();
@@ -221,7 +223,7 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
             days.Add(PointAt(rows, new DateTimeOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)));
         }
 
-        var now = PointAt(rows, time.GetUtcNow());
+        var now = PointAt(rows, nowInstant);
         return new BacklogReport(
             days,
             new BacklogNow(now.At, now.Open, [.. now.ByStatus.Select(static s => new BacklogNowStatus(s.Status, s.Count))], [.. now.ByTeam.Select(static t => new BacklogNowTeam(t.TeamId, t.Count))], [.. now.ByAge.Select(static a => new BacklogNowAge(a.Band, a.Count))]),
@@ -258,7 +260,7 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
         var open = 0;
         foreach (var row in rows)
         {
-            if (row.Ticket.CreatedAt > at)
+            if (row.Ticket.CreatedAt >= at)
             {
                 continue;
             }

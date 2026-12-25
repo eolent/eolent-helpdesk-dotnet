@@ -24,9 +24,9 @@ public sealed class ReportTests
 
     private sealed class FakeStore(List<ReportTicket> tickets, List<ReportRating> ratings, List<ReportTime> times, List<BacklogTicket>? backlog = null, List<BacklogChange>? changes = null) : IReportStore
     {
-        public Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogTicket>>(backlog ?? []);
+        public Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogTicket>>([.. (backlog ?? []).Where(t => t.CreatedAt < until)]);
 
-        public Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogChange>>(changes ?? []);
+        public Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogChange>>(changes ?? []);
 
         public Task<IReadOnlyList<ReportTicket>> TicketsAsync(ReportQuery query, ReportDate placedBy, int limit, CancellationToken cancellationToken)
         {
@@ -187,6 +187,16 @@ public sealed class ReportTests
         Assert.Equal(new DateTimeOffset(2026, 12, 9, 0, 0, 0, TimeSpan.Zero), report.Days[0].At);
         Assert.False(report.Truncated);
         await Assert.ThrowsAsync<EolentValidationException>(() => new ReportService(new FakeStore([], [], []), new FixedTime()).BacklogAsync(ReportService.Parse("2026-01-01", "2026-06-01", null, null, null, null, null), CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("requirement", "Q3")]
+    public async Task The_backlog_now_counts_tickets_opened_after_the_end_of_the_range()
+    {
+        var late = new BacklogTicket(Guid.NewGuid(), At(10, 8), "open", null);
+        var report = await new ReportService(new FakeStore([], [], [], [late], []), new FixedTime()).BacklogAsync(ReportService.Parse("2026-12-01", "2026-12-05", null, null, null, null, null), CancellationToken.None);
+        Assert.All(report.Days, static d => Assert.Equal(0, d.Open));
+        Assert.Equal(1, report.Now.Open);
     }
 
     [Fact]

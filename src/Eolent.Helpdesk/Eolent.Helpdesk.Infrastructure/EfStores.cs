@@ -788,19 +788,19 @@ public sealed class EfReportStore(EolentDbContext context) : IReportStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return await Candidates(query).OrderBy(static t => t.CreatedAt).ThenBy(static t => t.Id).Take(limit)
+        return await Candidates(query, until).OrderBy(static t => t.CreatedAt).ThenBy(static t => t.Id).Take(limit)
             .Select(static t => new BacklogTicket(t.Id, t.CreatedAt, t.Status, t.TeamId)).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, DateTimeOffset until, int limit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         return await (from c in context.Set<TicketChange>().AsNoTracking()
-                      join t in Candidates(query) on c.TicketId equals t.Id
+                      join t in Candidates(query, until) on c.TicketId equals t.Id
                       where c.Field == TicketFields.Status || c.Field == TicketFields.Team
                       orderby c.ChangedAt, c.Id
                       select new BacklogChange(c.TicketId, c.Field, c.FromValue, c.ToValue, c.ChangedAt))
@@ -820,10 +820,10 @@ public sealed class EfReportStore(EolentDbContext context) : IReportStore
             .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // Tickets that can have been open on a day of the range: created before its end and not closed before its start (a closed ticket stays closed).
-    private IQueryable<Ticket> Candidates(ReportQuery query)
+    // Tickets that can have been open on a day of the range or now: created before the later of its end and now and not closed before its start (a closed ticket stays closed).
+    private IQueryable<Ticket> Candidates(ReportQuery query, DateTimeOffset end)
     {
-        var (start, end) = (query.FromInstant, query.ToInstant);
+        var start = query.FromInstant;
         return Filter(query).Where(t => t.CreatedAt < end && (t.ClosedAt == null || t.ClosedAt >= start));
     }
 
