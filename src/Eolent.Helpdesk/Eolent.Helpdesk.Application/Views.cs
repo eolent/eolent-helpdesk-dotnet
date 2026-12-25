@@ -216,7 +216,8 @@ public sealed class ViewService(IViewStore store, ITeamStore teams, OptionServic
             teamIds = teamIds is null ? mine : [.. mine.Intersect(teamIds)];
         }
 
-        DateTimeOffset? dueAt = filter.DueBefore ?? (filter.Overdue == true ? now : null);
+        // Both conditions must hold: the earlier of the two moments.
+        DateTimeOffset? dueAt = filter.Overdue == true ? (filter.DueBefore is { } before && before < now ? before : now) : filter.DueBefore;
         return new TicketFilter(null, assignee, unassigned, null, null, null, dueAt, null, filter.Tag is null ? null : TagService.KeyOf(filter.Tag), filter.Status, filter.Priority, filter.Category, teamIds);
     }
 

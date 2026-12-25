@@ -87,6 +87,10 @@ public sealed class ViewTests
         Assert.Equal(["Waiting"], await SubjectsAsync(ann, "waiting"));
         Assert.Equal(["Late"], await SubjectsAsync(ann, "overdue"));
 
+        // Overdue and due before a later moment must both hold: the earlier moment counts, so only the overdue ticket shows.
+        var both = (await HelpdeskHost.ReadAsync(await SendAsync(ann, HttpMethod.Post, "/api/v1/helpdesk/views", new { name = "Both", filter = new { overdue = true, dueBefore = DateTimeOffset.UtcNow.AddDays(1) } }))).GetProperty("id").GetString()!;
+        Assert.Equal(["Late"], await SubjectsAsync(ann, both));
+
         // A reader who works nothing and belongs to no team sees empty personal views, never everybody's.
         var bob = host.Client(HelpdeskHost.Bob);
         Assert.Empty(await SubjectsAsync(bob, "mine"));
