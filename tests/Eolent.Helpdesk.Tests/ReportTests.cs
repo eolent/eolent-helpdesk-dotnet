@@ -159,6 +159,19 @@ public sealed class ReportTests
         Assert.Throws<EolentValidationException>(() => ReportService.Parse("2026-01-01", "2027-01-02", null, null, null, null, null));
     }
 
+    [Fact]
+    [Trait("requirement", "Q1")]
+    public async Task A_report_is_truncated_only_when_more_rows_exist_than_the_limit()
+    {
+        ReportTicket Row(int i) => Ticket("email", "open", At(2).AddSeconds(i));
+        var exact = await new ReportService(new FakeStore([.. Enumerable.Range(0, ReportService.MaxRows).Select(Row)], [], []), new FixedTime()).VolumeAsync(December, CancellationToken.None);
+        Assert.False(exact.Truncated);
+        Assert.Equal(ReportService.MaxRows, exact.Created);
+        var over = await new ReportService(new FakeStore([.. Enumerable.Range(0, ReportService.MaxRows + 5).Select(Row)], [], []), new FixedTime()).VolumeAsync(December, CancellationToken.None);
+        Assert.True(over.Truncated);
+        Assert.Equal(ReportService.MaxRows, over.Created);
+    }
+
     private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };

@@ -115,7 +115,7 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
     /// <summary>The longest range, in days.</summary>
     public const int MaxDays = 366;
 
-    /// <summary>The most rows a report reads; a report that reaches it says <c>truncated</c>.</summary>
+    /// <summary>The most rows a report reads; a report that had more says <c>truncated</c>.</summary>
     public const int MaxRows = 50000;
 
     /// <summary>The most comments a satisfaction report returns.</summary>
@@ -151,8 +151,8 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
     /// <summary>Tickets created and solved per day and channel (PRD Q2).</summary>
     public async Task<VolumeReport> VolumeAsync(ReportQuery query, CancellationToken cancellationToken)
     {
-        var created = await store.TicketsAsync(query, ReportDate.Created, MaxRows, cancellationToken).ConfigureAwait(false);
-        var solved = await store.TicketsAsync(query, ReportDate.Solved, MaxRows, cancellationToken).ConfigureAwait(false);
+        var (created, createdCut) = await TicketsAsync(query, ReportDate.Created, cancellationToken).ConfigureAwait(false);
+        var (solved, solvedCut) = await TicketsAsync(query, ReportDate.Solved, cancellationToken).ConfigureAwait(false);
         var rows = new SortedDictionary<(DateOnly, string), (int Created, int Solved)>(Comparer<(DateOnly, string)>.Create(static (a, b) => a.Item1 != b.Item1 ? a.Item1.CompareTo(b.Item1) : string.CompareOrdinal(a.Item2, b.Item2)));
         foreach (var t in created)
         {
@@ -166,27 +166,27 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
             rows[key] = rows.TryGetValue(key, out var v) ? (v.Created, v.Solved + 1) : (0, 1);
         }
 
-        return new VolumeReport([.. rows.Select(static r => new VolumeRow(r.Key.Item1, r.Key.Item2, r.Value.Created, r.Value.Solved))], created.Count, solved.Count, created.Count >= MaxRows || solved.Count >= MaxRows);
+        return new VolumeReport([.. rows.Select(static r => new VolumeRow(r.Key.Item1, r.Key.Item2, r.Value.Created, r.Value.Solved))], created.Count, solved.Count, createdCut || solvedCut);
     }
 
     /// <summary>First response and resolution time, median and 90th percentile (PRD Q4).</summary>
     public async Task<TimesReport> TimesAsync(ReportQuery query, CancellationToken cancellationToken)
     {
-        var responded = await store.TicketsAsync(query, ReportDate.FirstResponded, MaxRows, cancellationToken).ConfigureAwait(false);
-        var solved = await store.TicketsAsync(query, ReportDate.Solved, MaxRows, cancellationToken).ConfigureAwait(false);
+        var (responded, respondedCut) = await TicketsAsync(query, ReportDate.FirstResponded, cancellationToken).ConfigureAwait(false);
+        var (solved, solvedCut) = await TicketsAsync(query, ReportDate.Solved, cancellationToken).ConfigureAwait(false);
         return new TimesReport(
             Measure(responded.Select(static t => t.FirstResponseSeconds)),
             Measure(responded.Select(static t => t.FirstResponseBusinessSeconds)),
             Measure(solved.Select(static t => t.ResolutionSeconds)),
             Measure(solved.Select(static t => t.ResolutionBusinessSeconds)),
-            responded.Count >= MaxRows || solved.Count >= MaxRows);
+            respondedCut || solvedCut);
     }
 
     /// <summary>Due times met and missed, and the tickets overdue now (PRD Q5).</summary>
     public async Task<DueReport> DueAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var tickets = await store.TicketsAsync(query, ReportDate.Due, MaxRows, cancellationToken).ConfigureAwait(false);
+        var (tickets, ticketsCut) = await TicketsAsync(query, ReportDate.Due, cancellationToken).ConfigureAwait(false);
         var first = new int[3];
         var resolution = new int[3];
         foreach (var t in tickets)
@@ -203,31 +203,37 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
         }
 
         var (overdueFirst, overdueResolution) = await store.OverdueAsync(query, now, cancellationToken).ConfigureAwait(false);
-        return new DueReport(new DueCount(first[0], first[1], first[2]), new DueCount(resolution[0], resolution[1], resolution[2]), overdueFirst, overdueResolution, tickets.Count >= MaxRows);
+        return new DueReport(new DueCount(first[0], first[1], first[2]), new DueCount(resolution[0], resolution[1], resolution[2]), overdueFirst, overdueResolution, ticketsCut);
     }
 
     /// <summary>The share of good ratings and the comments (PRD Q6).</summary>
     public async Task<SatisfactionReport> SatisfactionAsync(ReportQuery query, CancellationToken cancellationToken)
     {
-        var ratings = await store.RatingsAsync(query, MaxRows, cancellationToken).ConfigureAwait(false);
+        var (ratings, ratingsCut) = Cap(await store.RatingsAsync(query, MaxRows + 1, cancellationToken).ConfigureAwait(false));
         var good = ratings.Count(static r => r.Score == SatisfactionScores.Good);
         var bad = ratings.Count - good;
         var comments = ratings.Where(static r => !string.IsNullOrEmpty(r.Comment)).Take(MaxComments).Select(static r => new RatingComment(r.TicketId, r.Score, r.Comment!, r.RatedAt)).ToList();
-        return new SatisfactionReport(good, bad, ratings.Count == 0 ? null : Math.Round((decimal)good / ratings.Count, 4), comments, ratings.Count >= MaxRows);
+        return new SatisfactionReport(good, bad, ratings.Count == 0 ? null : Math.Round((decimal)good / ratings.Count, 4), comments, ratingsCut);
     }
 
     /// <summary>Logged time per person, team, company and billable flag (PRD Q7).</summary>
     public async Task<TimeReport> TimeAsync(ReportQuery query, CancellationToken cancellationToken)
     {
-        var entries = await store.TimeAsync(query, MaxRows, cancellationToken).ConfigureAwait(false);
+        var (entries, entriesCut) = Cap(await store.TimeAsync(query, MaxRows + 1, cancellationToken).ConfigureAwait(false));
         return new TimeReport(
             entries.Sum(static e => e.Minutes),
             entries.Where(static e => e.Billable).Sum(static e => e.Minutes),
             Group(entries, static e => e.UserId),
             Group(entries, static e => e.TeamId),
             Group(entries, static e => e.CompanyId),
-            entries.Count >= MaxRows);
+            entriesCut);
     }
+
+    private async Task<(IReadOnlyList<ReportTicket> Rows, bool Truncated)> TicketsAsync(ReportQuery query, ReportDate placedBy, CancellationToken cancellationToken)
+        => Cap(await store.TicketsAsync(query, placedBy, MaxRows + 1, cancellationToken).ConfigureAwait(false));
+
+    // The store is asked for one row more than the limit, so that exactly MaxRows rows are not reported as cut.
+    private static (IReadOnlyList<T> Rows, bool Truncated) Cap<T>(IReadOnlyList<T> rows) => rows.Count > MaxRows ? ([.. rows.Take(MaxRows)], true) : (rows, false);
 
     private static List<TimeGroup> Group(IReadOnlyList<ReportTime> entries, Func<ReportTime, Guid?> key)
         => [.. entries.GroupBy(key).Select(static g => new TimeGroup(g.Key, g.Sum(static e => e.Minutes))).OrderByDescending(static g => g.Minutes).ThenBy(static g => g.Key)];
