@@ -125,6 +125,9 @@ public sealed class PortalTests
         Assert.Equal(HttpStatusCode.NotFound, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets/" + spam)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets/" + erased)).StatusCode);
 
+        Assert.Equal(HttpStatusCode.BadRequest, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets?limit=lots")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets?limit=0")).StatusCode);
+
         // Support staff without the requester permission, and people without any, are refused.
         Assert.Equal(HttpStatusCode.Forbidden, (await ann.GetAsync("/api/v1/helpdesk/portal/tickets")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client(HelpdeskHost.Carol).GetAsync("/api/v1/helpdesk/portal/tickets")).StatusCode);

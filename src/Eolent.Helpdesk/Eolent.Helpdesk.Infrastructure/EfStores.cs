@@ -193,6 +193,11 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
             tickets = tickets.Where(t => t.RequesterId == requester);
         }
 
+        if (filter.ExcludeErased)
+        {
+            tickets = tickets.Where(static t => t.ErasedAt == null);
+        }
+
         return tickets;
     }
 }

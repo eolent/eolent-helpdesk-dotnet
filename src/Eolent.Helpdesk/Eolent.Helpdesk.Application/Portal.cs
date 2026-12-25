@@ -32,8 +32,8 @@ public sealed class PortalService(TicketService tickets, MessageService messages
     public async Task<IReadOnlyList<Ticket>> ListAsync(int limit, CancellationToken cancellationToken)
     {
         var caller = Caller();
-        // Every status, closed included: the requester keeps seeing what was closed. The store already leaves out spam; erased tickets are left out here, as in GetOwnAsync.
-        var page = await tickets.ListAsync(new TicketFilter(null, null, false, null, null, caller, Statuses: TicketStatuses.All), Math.Clamp(limit, 1, MaxList), null, cancellationToken).ConfigureAwait(false);
+        // Every status, closed included: the requester keeps seeing what was closed. The store leaves out spam and, asked to, erased tickets, as in GetOwnAsync, before the page is cut.
+        var page = await tickets.ListAsync(new TicketFilter(null, null, false, null, null, caller, Statuses: TicketStatuses.All, ExcludeErased: true), Math.Clamp(limit, 1, MaxList), null, cancellationToken).ConfigureAwait(false);
         return [.. page.Items.Where(t => Visible(t, caller))];
     }
 

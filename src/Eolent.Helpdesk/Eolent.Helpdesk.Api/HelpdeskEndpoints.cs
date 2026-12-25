@@ -1398,7 +1398,8 @@ public static class HelpdeskEndpoints
 
     private static async Task<IResult> PortalListAsync(HttpContext context, PortalService portal)
     {
-        var limit = int.TryParse(QueryText(context, "limit"), NumberStyles.None, CultureInfo.InvariantCulture, out var l) ? l : 50;
+        var text = QueryText(context, "limit");
+        var limit = text is null ? 50 : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var l) && l is >= 1 and <= PortalService.MaxList ? l : throw new EolentValidationException([ValidationItem.InvalidParameter("limit")]);
         return Results.Json(new PortalTicketListResponse([.. (await portal.ListAsync(limit, context.RequestAborted).ConfigureAwait(false)).Select(static t => ShowPortal(t))]));
     }
 
