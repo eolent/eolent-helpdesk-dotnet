@@ -587,7 +587,7 @@ public abstract class HelpdeskDataContract
         Assert.Equal("1,3", await FindAsync(none with { Statuses = ["open", "solved"], Priorities = ["urgent"] }));
         Assert.Equal("1,2", await FindAsync(none with { TeamIds = [team] }));
         Assert.Equal(string.Empty, await FindAsync(none with { TeamIds = [] }));
-        Assert.Equal("1,4", await FindAsync(none with { Categories = ["problem", "question"] }));
+        Assert.Equal("1,3,4", await FindAsync(none with { Categories = ["problem", "question"] }));
     }
 
     [Fact]
