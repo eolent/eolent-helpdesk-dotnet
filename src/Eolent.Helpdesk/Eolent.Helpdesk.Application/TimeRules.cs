@@ -139,6 +139,11 @@ public sealed class TimeRuleService(
             var page = await tickets.FindSolvedBeforeAsync(before, after, Page, cancellationToken).ConfigureAwait(false);
             foreach (var ticket in page)
             {
+                if (closed >= MaxFiredPerRun)
+                {
+                    break;
+                }
+
                 using (origin.BySystem())
                 {
                     await ticketService.ApplyStatusChangeAsync(ticket, TicketStatuses.Closed, cancellationToken).ConfigureAwait(false);
