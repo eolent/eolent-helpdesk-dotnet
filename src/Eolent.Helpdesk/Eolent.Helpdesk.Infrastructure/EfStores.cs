@@ -742,3 +742,93 @@ public sealed class EfTriggerStore(EolentDbContext context) : ITriggerStore
     public void Add(TriggerFiring firing) => context.Set<TriggerFiring>().Add(firing);
 }
 
+
+/// <summary>The report store over the application's context: read-only projections, no tracking.</summary>
+public sealed class EfReportStore(EolentDbContext context) : IReportStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportTicket>> TicketsAsync(ReportQuery query, ReportDate placedBy, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var (start, end) = (query.FromInstant, query.ToInstant);
+        var tickets = Filter(query);
+        tickets = placedBy switch
+        {
+            ReportDate.Created => tickets.Where(t => t.CreatedAt >= start && t.CreatedAt < end),
+            ReportDate.Solved => tickets.Where(t => t.SolvedAt >= start && t.SolvedAt < end),
+            ReportDate.FirstResponded => tickets.Where(t => t.FirstRespondedAt >= start && t.FirstRespondedAt < end),
+            _ => tickets.Where(t => (t.FirstResponseDueAt >= start && t.FirstResponseDueAt < end) || (t.ResolutionDueAt >= start && t.ResolutionDueAt < end)),
+        };
+        return await tickets.OrderBy(static t => t.CreatedAt).ThenBy(static t => t.Id).Take(limit)
+            .Select(static t => new ReportTicket(t.Id, t.Channel, t.Status, t.CreatedAt, t.SolvedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds, t.FirstResponseBusinessSeconds, t.ResolutionBusinessSeconds))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<(int FirstResponse, int Resolution)> OverdueAsync(ReportQuery query, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var open = Filter(query).Where(static t => t.Status != TicketStatuses.Solved && t.Status != TicketStatuses.Closed);
+        var first = await open.CountAsync(t => t.FirstRespondedAt == null && t.FirstResponseDueAt < now, cancellationToken).ConfigureAwait(false);
+        var resolution = await open.CountAsync(t => t.ResolutionDueAt < now, cancellationToken).ConfigureAwait(false);
+        return (first, resolution);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportRating>> RatingsAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var (start, end) = (query.FromInstant, query.ToInstant);
+        var rows = await (from r in context.Set<SatisfactionRating>().AsNoTracking()
+                          join t in Filter(query) on r.TicketId equals t.Id
+                          where r.Score != null && r.RatedAt >= start && r.RatedAt < end
+                          orderby r.RatedAt descending, r.Id
+                          select new { r.TicketId, r.Score, r.Comment, r.RatedAt })
+            .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(static r => new ReportRating(r.TicketId, r.Score!, r.Comment, r.RatedAt!.Value))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportTime>> TimeAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var (first, last) = (query.From, query.To);
+        return await (from e in context.Set<TimeEntry>().AsNoTracking()
+                      join t in Filter(query) on e.TicketId equals t.Id
+                      where e.WorkDate >= first && e.WorkDate <= last
+                      orderby e.WorkDate, e.Id
+                      select new ReportTime(e.UserId, t.TeamId, t.CompanyId, e.Billable, e.Minutes))
+            .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    // The tickets a report may count: not spam, not merged away, not erased; then the filters of the query.
+    private IQueryable<Ticket> Filter(ReportQuery query)
+    {
+        var tickets = context.Set<Ticket>().AsNoTracking().Where(static t => !t.Spam && t.MergedIntoId == null && t.ErasedAt == null);
+        if (query.TeamId is { } team)
+        {
+            tickets = tickets.Where(t => t.TeamId == team);
+        }
+
+        if (query.AssigneeId is { } assignee)
+        {
+            tickets = tickets.Where(t => t.AssigneeId == assignee);
+        }
+
+        if (query.Category is { } category)
+        {
+            tickets = tickets.Where(t => t.Category == category);
+        }
+
+        if (query.Channel is { } channel)
+        {
+            tickets = tickets.Where(t => t.Channel == channel);
+        }
+
+        if (query.CompanyId is { } company)
+        {
+            tickets = tickets.Where(t => t.CompanyId == company);
+        }
+
+        return tickets;
+    }
+}

@@ -492,6 +492,26 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<TriggerResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/volume", (Func<HttpContext, ReportService, Task<IResult>>)ReportVolumeAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsVolume", Tenancy.TenantScoped, "Ticket", "Tickets created and solved per day (UTC) and channel (PRD Q2). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
+            .Produces<VolumeReport>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/times", (Func<HttpContext, ReportService, Task<IResult>>)ReportTimesAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsTimes", Tenancy.TenantScoped, "Ticket", "First response and resolution time, median and 90th percentile, in seconds, calendar and business hours (PRD Q4). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
+            .Produces<TimesReport>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/due", (Func<HttpContext, ReportService, Task<IResult>>)ReportDueAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsDue", Tenancy.TenantScoped, "Ticket", "Due times in the range that were met, missed or are still waiting, and the tickets overdue now (PRD Q5). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
+            .Produces<DueReport>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/satisfaction", (Func<HttpContext, ReportService, Task<IResult>>)ReportSatisfactionAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsSatisfaction", Tenancy.TenantScoped, "Ticket", "Good and bad ratings given in the range, the good share and the comments (PRD Q6). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
+            .Produces<SatisfactionReport>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/time", (Func<HttpContext, ReportService, Task<IResult>>)ReportTimeAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsTime", Tenancy.TenantScoped, "Ticket", "Logged minutes per person, team and company, and the billable minutes (PRD Q7). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
+            .Produces<TimeReport>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/views", (Func<HttpContext, ViewService, Task<IResult>>)ListViewsAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskViewsList", Tenancy.TenantScoped, "TicketView", "The views: the five built-in ones (mine, my-teams-unassigned, all-open, overdue, waiting; the id is the code) and the ones the tenant defined, by name. active=true leaves out the inactive defined views.")
@@ -939,6 +959,24 @@ public static class HelpdeskEndpoints
     }
 
     private static ViewResponse Show(ViewInfo v) => new(v.Id, v.Name, v.BuiltIn, v.Filter, v.Row?.Active ?? true, v.Row?.Version);
+
+    private static ReportQuery ReportQueryOf(HttpContext context)
+        => ReportService.Parse(QueryText(context, "from"), QueryText(context, "to"), QueryText(context, "team"), QueryText(context, "assignee"), QueryText(context, "category"), QueryText(context, "channel"), QueryText(context, "company"));
+
+    private static async Task<IResult> ReportVolumeAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.VolumeAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> ReportTimesAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.TimesAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> ReportDueAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.DueAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> ReportSatisfactionAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.SatisfactionAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> ReportTimeAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.TimeAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
 
     private static async Task<IResult> ListViewsAsync(HttpContext context, ViewService service)
     {
