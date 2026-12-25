@@ -788,6 +788,26 @@ public sealed class EfReportStore(EolentDbContext context) : IReportStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return await Candidates(query).OrderBy(static t => t.CreatedAt).ThenBy(static t => t.Id).Take(limit)
+            .Select(static t => new BacklogTicket(t.Id, t.CreatedAt, t.Status, t.TeamId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return await (from c in context.Set<TicketChange>().AsNoTracking()
+                      join t in Candidates(query) on c.TicketId equals t.Id
+                      where c.Field == TicketFields.Status || c.Field == TicketFields.Team
+                      orderby c.ChangedAt, c.Id
+                      select new BacklogChange(c.TicketId, c.Field, c.FromValue, c.ToValue, c.ChangedAt))
+            .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ReportTime>> TimeAsync(ReportQuery query, int limit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -798,6 +818,13 @@ public sealed class EfReportStore(EolentDbContext context) : IReportStore
                       orderby e.WorkDate, e.Id
                       select new ReportTime(e.UserId, t.TeamId, t.CompanyId, e.Billable, e.Minutes))
             .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    // Tickets that can have been open on a day of the range: created before its end and not closed before its start (a closed ticket stays closed).
+    private IQueryable<Ticket> Candidates(ReportQuery query)
+    {
+        var (start, end) = (query.FromInstant, query.ToInstant);
+        return Filter(query).Where(t => t.CreatedAt < end && (t.ClosedAt == null || t.ClosedAt >= start));
     }
 
     // The tickets a report may count: not spam, not merged away, not erased; then the filters of the query.

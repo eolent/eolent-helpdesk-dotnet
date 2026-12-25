@@ -22,8 +22,12 @@ public sealed class ReportTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class FakeStore(List<ReportTicket> tickets, List<ReportRating> ratings, List<ReportTime> times) : IReportStore
+    private sealed class FakeStore(List<ReportTicket> tickets, List<ReportRating> ratings, List<ReportTime> times, List<BacklogTicket>? backlog = null, List<BacklogChange>? changes = null) : IReportStore
     {
+        public Task<IReadOnlyList<BacklogTicket>> BacklogTicketsAsync(ReportQuery query, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogTicket>>(backlog ?? []);
+
+        public Task<IReadOnlyList<BacklogChange>> BacklogChangesAsync(ReportQuery query, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<BacklogChange>>(changes ?? []);
+
         public Task<IReadOnlyList<ReportTicket>> TicketsAsync(ReportQuery query, ReportDate placedBy, int limit, CancellationToken cancellationToken)
         {
             bool In(DateTimeOffset? at) => at >= query.FromInstant && at < query.ToInstant;
@@ -141,6 +145,48 @@ public sealed class ReportTests
         Assert.Equal([(b, 60), (a, 45)], report.ByUser.Select(static g => (g.UserId, g.Minutes)));
         Assert.Equal([(team, 90), (null, 15)], report.ByTeam.Select(static g => (g.TeamId, g.Minutes)));
         Assert.Equal([(team, 60), (null, 45)], report.ByCompany.Select(static g => (g.CompanyId, g.Minutes)));
+    }
+
+    [Fact]
+    [Trait("requirement", "Q3")]
+    public async Task The_backlog_is_rebuilt_from_the_history_for_the_end_of_each_day_and_now()
+    {
+        Guid x = Guid.Parse("00000000-0000-4000-8000-0000000000a1"), y = Guid.Parse("00000000-0000-4000-8000-0000000000a2");
+        BacklogTicket T(int n, DateTimeOffset created, string status, Guid? team = null) => new(Guid.Parse($"10000000-0000-4000-8000-{n:D12}"), created, status, team);
+        BacklogChange C(int n, string field, string? from, string? to, DateTimeOffset at) => new(Guid.Parse($"10000000-0000-4000-8000-{n:D12}"), field, from, to, at);
+        var tickets = new List<BacklogTicket>
+        {
+            T(1, At(1), "open"),
+            T(2, At(8, 9), "solved", x),
+            T(3, At(10, 8), "open"),
+            T(4, At(1), "closed"),
+            T(5, At(1), "open", y),
+        };
+        var changes = new List<BacklogChange>
+        {
+            C(2, "status", "new", "open", At(8, 10)),
+            C(2, "team", null, x.ToString(), At(8, 11)),
+            C(2, "status", "open", "solved", At(9, 10)),
+            C(3, "status", "new", "open", At(10, 9)),
+            C(4, "status", "new", "open", At(2)),
+            C(4, "status", "open", "waitingForRequester", At(9, 8)),
+            C(4, "status", "waitingForRequester", "closed", At(9, 20)),
+            C(5, "team", x.ToString(), y.ToString(), At(9, 12)),
+        };
+        var report = await new ReportService(new FakeStore([], [], [], tickets, changes), new FixedTime()).BacklogAsync(ReportService.Parse("2026-12-08", "2026-12-10", null, null, null, null, null), CancellationToken.None);
+
+        string Show(BacklogPoint p) => $"{p.Open} | {string.Join(',', p.ByStatus.Select(static s => $"{s.Status}={s.Count}"))} | {string.Join(',', p.ByTeam.Select(t => $"{(t.TeamId is null ? "-" : t.TeamId == x ? "x" : "y")}={t.Count}"))} | {string.Join(',', p.ByAge.Select(static a => a.Count))}";
+        Assert.Equal(
+            [
+                "4 | open=4 | -=2,x=2 | 1,0,0,3",
+                "2 | open=2 | -=1,y=1 | 0,0,0,2",
+                "3 | open=3 | -=2,y=1 | 1,0,0,2",
+            ],
+            report.Days.Select(Show));
+        Assert.Equal("3 | open=3 | -=2,y=1 | 1,0,0,2", Show(new BacklogPoint(report.Now.At, report.Now.Open, [.. report.Now.ByStatus.Select(static v => new BacklogStatus(v.Status, v.Count))], [.. report.Now.ByTeam.Select(static v => new BacklogTeam(v.TeamId, v.Count))], [.. report.Now.ByAge.Select(static v => new BacklogAge(v.Band, v.Count))])));
+        Assert.Equal(new DateTimeOffset(2026, 12, 9, 0, 0, 0, TimeSpan.Zero), report.Days[0].At);
+        Assert.False(report.Truncated);
+        await Assert.ThrowsAsync<EolentValidationException>(() => new ReportService(new FakeStore([], [], []), new FixedTime()).BacklogAsync(ReportService.Parse("2026-01-01", "2026-06-01", null, null, null, null, null), CancellationToken.None));
     }
 
     [Fact]
