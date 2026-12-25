@@ -6550,6 +6550,14 @@
                               "null"
                             ],
                             "default": null
+                          },
+                          "erasedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "default": null
                           }
                         },
                         "required": [
@@ -6884,6 +6892,14 @@
                         "null"
                       ],
                       "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
                     }
                   },
                   "required": [
@@ -7143,6 +7159,14 @@
                         "integer",
                         "null"
                       ],
+                      "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
                       "default": null
                     }
                   },
@@ -7532,6 +7556,14 @@
                         "null"
                       ],
                       "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
                     }
                   },
                   "required": [
@@ -7629,6 +7661,303 @@
           },
           "409": {
             "description": "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/helpdesk/tickets/{ticketId}/actions/erase": {
+      "post": {
+        "operationId": "helpdeskTicketsErase",
+        "tags": [
+          "helpdesk"
+        ],
+        "summary": "Erase the personal data of a ticket on a data-protection request: the subject becomes a placeholder, the files of its messages (texts and attachments) and the addresses of their participants are removed, satisfaction comments and time-entry notes are cleared. The number, status, times, team, priority and history stay; a ticket that is not closed is closed first. It cannot be undone. Erasing an erased ticket changes nothing.",
+        "x-eolent-permission": "Helpdesk.Erase",
+        "x-eolent-tenancy": "tenantScoped",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The version of the resource this change is based on, as a strong entity tag: the ETag of the resource.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Erase the personal data of a ticket on a data-protection request: the subject becomes a placeholder, the files of its messages (texts and attachments) and the addresses of their participants are removed, satisfaction comments and time-entry notes are cleared. The number, status, times, team, priority and history stay; a ticket that is not closed is closed first. It cannot be undone. Erasing an erased ticket changes nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "requesterKind": {
+                      "type": "string"
+                    },
+                    "requesterId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "companyId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "priority": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "teamId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "assigneeId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "channel": {
+                      "type": "string"
+                    },
+                    "followUpOfId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "lastMessageAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "solvedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "closedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "firstResponseDueAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
+                    },
+                    "resolutionDueAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
+                    },
+                    "firstRespondedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
+                    },
+                    "firstResponseSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null
+                    },
+                    "resolutionSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null
+                    },
+                    "firstResponseBusinessSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null
+                    },
+                    "resolutionBusinessSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number",
+                    "subject",
+                    "requesterKind",
+                    "requesterId",
+                    "companyId",
+                    "status",
+                    "priority",
+                    "category",
+                    "teamId",
+                    "assigneeId",
+                    "channel",
+                    "followUpOfId",
+                    "lastMessageAt",
+                    "solvedAt",
+                    "closedAt",
+                    "version",
+                    "createdAt",
+                    "updatedAt"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The strong entity tag of the resource: its version in double quotes.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed or fails validation, or a tenant is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match the current version of the resource.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is required and missing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission, the feature is off, or the tenant is suspended or does not match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist or is not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Erase the personal data of a ticket on a data-protection request: the subject becomes a placeholder, the files of its messages (texts and attachments) and the addresses of their participants are removed, satisfaction comments and time-entry notes are cleared. The number, status, times, team, priority and history stay; a ticket that is not closed is closed first. It cannot be undone. Erasing an erased ticket changes nothing.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7839,6 +8168,14 @@
                             "integer",
                             "null"
                           ],
+                          "default": null
+                        },
+                        "erasedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
                           "default": null
                         }
                       },
@@ -8160,6 +8497,14 @@
                         "null"
                       ],
                       "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "default": null
                     }
                   },
                   "required": [
@@ -8479,6 +8824,14 @@
                         "integer",
                         "null"
                       ],
+                      "default": null
+                    },
+                    "erasedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
                       "default": null
                     }
                   },
@@ -14522,6 +14875,14 @@
                               "integer",
                               "null"
                             ],
+                            "default": null
+                          },
+                          "erasedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
                             "default": null
                           }
                         },

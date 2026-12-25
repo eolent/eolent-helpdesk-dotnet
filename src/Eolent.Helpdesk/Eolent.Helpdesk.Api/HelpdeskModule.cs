@@ -66,6 +66,8 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<ArticleService>();
         services.TryAddScoped<IMergeStore, EfMergeStore>();
         services.TryAddScoped<MergeService>();
+        services.TryAddScoped<IErasureStore, EfErasureStore>();
+        services.TryAddScoped<ErasureService>();
         services.TryAddScoped<InboundMailHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Mail.IInboundMailHandler, InboundMailHandler>());
 
