@@ -96,7 +96,7 @@ public sealed class ErasureTests
                 count += await files.CountAsync(new FileOwner(MessageBodies.OwnerType, m.Id), CancellationToken.None);
             }
 
-            return (messages.Count(static m => m.BodyFileId is null), count, await context.Set<MessageParticipant>().CountAsync(), (await context.Set<SatisfactionRating>().SingleAsync()).Comment, (await context.Set<TimeEntry>().SingleAsync()).Note);
+            return (messages.Count(static m => m.BodyFileId is null && m.InReplyTo is null), count, await context.Set<MessageParticipant>().CountAsync(), (await context.Set<SatisfactionRating>().SingleAsync()).Comment, (await context.Set<TimeEntry>().SingleAsync()).Note);
         });
         Assert.Equal((3, 0, 0, null, null), after);
 

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Eolent.Files.Contracts;
 using Eolent.Helpdesk.Domain;
 using Eolent.Kernel.Audit;
+using Eolent.Kernel.Errors;
 using Eolent.Kernel.Outbox;
 using Eolent.Kernel.Persistence;
 
@@ -33,8 +34,8 @@ public interface IErasureStore
 
 /// <summary>
 /// Erases the personal data of a ticket on a data-protection request (PRD D1): the subject becomes a placeholder, the files of every message (text and attachments) are removed, the addresses of
-/// the participants are deleted, satisfaction comments and the notes of time entries are cleared. The number, status, times, team, priority and history stay, so reports hold. A ticket that is not
-/// closed is closed first (history source <c>system</c>), so that nothing is added to it later; mail to it opens a follow-up ticket. It cannot be undone.
+/// the participants and the <c>In-Reply-To</c> header of each message are deleted, satisfaction comments and the notes of time entries are cleared. The number, status, times, team, priority and history stay, so reports hold. A ticket that is not
+/// closed is closed first (history source <c>system</c>), so that nothing is added to it later; mail to it opens a follow-up ticket. It cannot be undone. Kept on purpose: the <c>Message-ID</c> of a message (a mail-system id that makes a redelivery count once, PRD X2) and <c>CrmActivityId</c> (a reference; the CRM erases its own content).
 /// </summary>
 public sealed class ErasureService(IErasureStore store, ISatisfactionStore ratings, TicketService tickets, ChangeOrigin origin, IRecordFiles files, IUnitOfWork unit, IOutbox outbox, IAuditTrail audit, TimeProvider time)
 {
@@ -57,6 +58,7 @@ public sealed class ErasureService(IErasureStore store, ISatisfactionStore ratin
         {
             await files.RemoveAllAsync(new FileOwner(MessageBodies.OwnerType, message.Id), cancellationToken).ConfigureAwait(false);
             message.BodyFileId = null;
+            message.InReplyTo = null;
         }
 
         foreach (var participant in await store.GetParticipantsAsync([.. messages.Select(static m => m.Id)], cancellationToken).ConfigureAwait(false))
@@ -88,6 +90,14 @@ public sealed class ErasureService(IErasureStore store, ISatisfactionStore ratin
         ticket.UpdatedAt = now;
         audit.RecordAction(Module, "Ticket", ticket.Id.ToString(), "erase");
         outbox.Publish(HelpdeskEvents.TicketErased, new TicketErasedEventData(ticket.Id), ticket.Id.ToString());
-        await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Someone changed the ticket or one of its rows at the same moment: the caller repeats the call (PRD X3). Nothing was removed, the files module takes part in this unit of work.
+            throw EolentException.Of(HelpdeskErrors.Conflict, 409);
+        }
     }
 }
