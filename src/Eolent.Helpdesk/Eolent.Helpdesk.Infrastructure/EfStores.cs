@@ -133,7 +133,24 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
     {
         // A spam ticket leaves every view (PRD T8).
         var tickets = context.Set<Ticket>().Where(static t => !t.Spam);
-        tickets = filter.Status is { } status ? tickets.Where(t => t.Status == status) : tickets.Where(static t => t.Status != TicketStatuses.Closed);
+        tickets = filter.Statuses is { } statuses
+            ? tickets.Where(t => statuses.Contains(t.Status))
+            : filter.Status is { } status ? tickets.Where(t => t.Status == status) : tickets.Where(static t => t.Status != TicketStatuses.Closed);
+        if (filter.Priorities is { } priorities)
+        {
+            tickets = tickets.Where(t => priorities.Contains(t.Priority));
+        }
+
+        if (filter.Categories is { } categories)
+        {
+            tickets = tickets.Where(t => t.Category != null && categories.Contains(t.Category));
+        }
+
+        if (filter.TeamIds is { } teamIds)
+        {
+            tickets = tickets.Where(t => t.TeamId != null && teamIds.Contains(t.TeamId.Value));
+        }
+
         if (filter.AssigneeId is { } assignee)
         {
             tickets = tickets.Where(t => t.AssigneeId == assignee);
@@ -178,6 +195,32 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
 
         return tickets;
     }
+}
+
+/// <summary>The view store over the application's context.</summary>
+public sealed class EfViewStore(EolentDbContext context) : IViewStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketView>> ListAsync(bool activeOnly, CancellationToken cancellationToken)
+    {
+        var views = context.Set<TicketView>().AsNoTracking();
+        if (activeOnly)
+        {
+            views = views.Where(static v => v.Active);
+        }
+
+        return await views.OrderBy(static v => v.Name).ThenBy(static v => v.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<TicketView?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<TicketView>().SingleOrDefaultAsync(v => v.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> NameTakenAsync(string nameKey, Guid? exceptId, CancellationToken cancellationToken)
+        => context.Set<TicketView>().AnyAsync(v => v.NameKey == nameKey && (exceptId == null || v.Id != exceptId), cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(TicketView view) => context.Set<TicketView>().Add(view);
 }
 
 /// <summary>The option store over the application's context.</summary>
@@ -383,6 +426,10 @@ public sealed class EfTeamStore(EolentDbContext context) : ITeamStore
     /// <inheritdoc />
     public async Task<IReadOnlyList<TeamMember>> GetMembersAsync(IReadOnlyCollection<Guid> teamIds, CancellationToken cancellationToken)
         => await context.Set<TeamMember>().AsNoTracking().Where(m => teamIds.Contains(m.TeamId)).OrderBy(static m => m.AddedAt).ThenBy(static m => m.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> TeamIdsOfAsync(Guid userId, CancellationToken cancellationToken)
+        => await context.Set<TeamMember>().AsNoTracking().Where(m => m.UserId == userId).Select(static m => m.TeamId).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<TeamMember?> GetMemberAsync(Guid teamId, Guid userId, CancellationToken cancellationToken) => context.Set<TeamMember>().SingleOrDefaultAsync(m => m.TeamId == teamId && m.UserId == userId, cancellationToken);

@@ -76,6 +76,10 @@
       "parent": "Helpdesk.Rules.Manage"
     },
     {
+      "name": "Helpdesk.Views.Manage",
+      "displayName": "Manage ticket views"
+    },
+    {
       "name": "Helpdesk.Replies.Manage",
       "displayName": "Manage saved replies"
     },
@@ -220,6 +224,12 @@
     {
       "name": "TeamMember",
       "description": "A user who is a member of a team.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    },
+    {
+      "name": "TicketView",
+      "description": "A view a tenant defined: a saved filter of the ticket list.",
       "tenancy": "tenantScoped",
       "auditing": true
     },
@@ -1013,6 +1023,51 @@
       "permission": "Helpdesk.Rules.Manage",
       "tenancy": "tenantScoped",
       "entity": "Trigger"
+    },
+    {
+      "operationId": "helpdeskViewsList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/views",
+      "description": "The views: the five built-in ones (mine, my-teams-unassigned, all-open, overdue, waiting; the id is the code) and the ones the tenant defined, by name. active=true leaves out the inactive defined views.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TicketView"
+    },
+    {
+      "operationId": "helpdeskViewsCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/views",
+      "description": "Define a view: a name (unique without regard to case; 409 when taken) and a filter, every property of which must hold: status, priority, category and teamId (lists: any of), myTeams (true: a team the caller belongs to), assignee (me, none or a user id), tag, overdue (true) and dueBefore (a time: not solved or closed with an unmet due time before it). A misspelled property is refused.",
+      "permission": "Helpdesk.Views.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "TicketView"
+    },
+    {
+      "operationId": "helpdeskViewsGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/views/{viewId}",
+      "description": "One view, by built-in code or id.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "TicketView"
+    },
+    {
+      "operationId": "helpdeskViewsUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/views/{viewId}",
+      "description": "Change the name, the filter (it replaces the old one) or the active flag of a defined view. A view is deactivated, never deleted; the built-in views cannot be changed (404).",
+      "permission": "Helpdesk.Views.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "TicketView"
+    },
+    {
+      "operationId": "helpdeskViewsTickets",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/views/{viewId}/tickets",
+      "description": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows.",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
     }
   ],
   "localization": {

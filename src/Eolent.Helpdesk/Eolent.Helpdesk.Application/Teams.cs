@@ -49,6 +49,9 @@ public interface ITeamStore
     /// <summary>The members of the teams, oldest first.</summary>
     Task<IReadOnlyList<TeamMember>> GetMembersAsync(IReadOnlyCollection<Guid> teamIds, CancellationToken cancellationToken);
 
+    /// <summary>The ids of the teams a user belongs to.</summary>
+    Task<IReadOnlyList<Guid>> TeamIdsOfAsync(Guid userId, CancellationToken cancellationToken);
+
     /// <summary>One tracked member of a team, or null.</summary>
     Task<TeamMember?> GetMemberAsync(Guid teamId, Guid userId, CancellationToken cancellationToken);
 

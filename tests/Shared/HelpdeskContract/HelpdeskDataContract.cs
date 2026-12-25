@@ -552,6 +552,45 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "AS1")]
+    public async Task A_view_name_is_unique_per_tenant_and_the_list_filters_of_a_view_run_in_the_database()
+    {
+        await using var host = NewHost();
+        Task AddViewAsync(Guid tenant) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<TicketView>().Add(new TicketView { Id = Guid.NewGuid(), Name = "Urgent", NameKey = "urgent", Filter = "{}", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddViewAsync(TenantA);
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddViewAsync(TenantA));
+        await AddViewAsync(TenantB);
+
+        var now = DateTimeOffset.UtcNow;
+        var team = Guid.NewGuid();
+        Ticket Make(long number, string status, string priority, string? category, Guid? teamId) => new() { Id = Guid.NewGuid(), Number = number, Subject = "s", RequesterKind = "person", RequesterId = Guid.NewGuid(), Status = status, Priority = priority, Category = category, TeamId = teamId, Token = "view" + number, Channel = "api", CreatedAt = now, UpdatedAt = now, LastMessageAt = now };
+        await InMailAsync(host, TenantA, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<Ticket>().AddRange(Make(1, "open", "urgent", "problem", team), Make(2, "waitingForRequester", "normal", null, team), Make(3, "solved", "urgent", "problem", null), Make(4, "open", "high", "question", Guid.NewGuid()));
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        async Task<string> FindAsync(TicketFilter filter) => await InMailAsync<string>(host, TenantA, async sp
+            => string.Join(',', (await new EfTicketStore(sp.GetRequiredService<EolentDbContext>()).ListAsync(filter, 50, null, CancellationToken.None)).Items.Select(static t => t.Number).Order()));
+
+        var none = new TicketFilter(null, null, false, null, null, null);
+        Assert.Equal("1,2,3,4", await FindAsync(none));
+        Assert.Equal("1,3", await FindAsync(none with { Statuses = ["open", "solved"], Priorities = ["urgent"] }));
+        Assert.Equal("1,2", await FindAsync(none with { TeamIds = [team] }));
+        Assert.Equal(string.Empty, await FindAsync(none with { TeamIds = [] }));
+        Assert.Equal("1,4", await FindAsync(none with { Categories = ["problem", "question"] }));
+    }
+
+    [Fact]
     [Trait("requirement", "SA1")]
     [Trait("requirement", "X3")]
     public async Task A_ticket_has_one_rating_per_tenant()

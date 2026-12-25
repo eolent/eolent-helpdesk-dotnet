@@ -30,7 +30,11 @@ public sealed record TicketPosition(DateTimeOffset CreatedAt, Guid Id);
 /// <param name="TeamId">One team, or null.</param>
 /// <param name="OverdueAt">When set, only the tickets that are overdue at this moment: not solved or closed, and past a due time that is not met (PRD DU3).</param>
 /// <param name="Tag">The comparison key of one tag (<see cref="TagService.KeyOf"/>), or null.</param>
-public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null, string? Tag = null);
+/// <param name="Statuses">Any of these statuses (a view); wins over <paramref name="Status"/> when both are set.</param>
+/// <param name="Priorities">Any of these priorities (a view).</param>
+/// <param name="Categories">Any of these category codes (a view).</param>
+/// <param name="TeamIds">Any of these teams (a view); an empty list matches nothing.</param>
+public sealed record TicketFilter(string? Status, Guid? AssigneeId, bool Unassigned, string? Priority, string? Category, Guid? RequesterId, DateTimeOffset? OverdueAt = null, Guid? TeamId = null, string? Tag = null, IReadOnlyCollection<string>? Statuses = null, IReadOnlyCollection<string>? Priorities = null, IReadOnlyCollection<string>? Categories = null, IReadOnlyCollection<Guid>? TeamIds = null);
 
 /// <summary>A page of tickets, newest first.</summary>
 public sealed record TicketPage(IReadOnlyList<Ticket> Items, bool HasMore);
