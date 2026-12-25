@@ -18,6 +18,18 @@ public sealed class EfTicketStore(EolentDbContext context) : ITicketStore
     public Task<Ticket?> GetAsync(Guid id, CancellationToken cancellationToken) => context.Set<Ticket>().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Ticket>> FindSolvedBeforeAsync(DateTimeOffset solvedBefore, Guid? after, int limit, CancellationToken cancellationToken)
+    {
+        var query = context.Set<Ticket>().Where(t => t.Status == TicketStatuses.Solved && (t.SolvedAt ?? t.StatusChangedAt ?? t.UpdatedAt) <= solvedBefore);
+        if (after is { } cursor)
+        {
+            query = query.Where(t => t.Id.CompareTo(cursor) > 0);
+        }
+
+        return await query.OrderBy(static t => t.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Ticket>> FindForTimeRuleAsync(Guid triggerId, TimeRuleCandidates candidates, Guid? after, int limit, CancellationToken cancellationToken)
     {
         var c = candidates.Condition;

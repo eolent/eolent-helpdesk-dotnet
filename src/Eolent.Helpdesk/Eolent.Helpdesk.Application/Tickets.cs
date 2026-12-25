@@ -85,6 +85,9 @@ public interface ITicketStore
     /// </summary>
     Task<IReadOnlyList<Ticket>> FindForTimeRuleAsync(Guid triggerId, TimeRuleCandidates candidates, Guid? after, int limit, CancellationToken cancellationToken);
 
+    /// <summary>The tracked solved tickets that were solved at or before <paramref name="solvedBefore"/> (a ticket without a solved time counts from its last status change, then its last change), after <paramref name="after"/> in id order (PRD T2).</summary>
+    Task<IReadOnlyList<Ticket>> FindSolvedBeforeAsync(DateTimeOffset solvedBefore, Guid? after, int limit, CancellationToken cancellationToken);
+
     /// <summary>Starts tracking a new ticket.</summary>
     void Add(Ticket ticket);
 

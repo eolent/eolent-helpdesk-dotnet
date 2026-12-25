@@ -106,6 +106,14 @@
       "scope": "tenant"
     },
     {
+      "name": "Helpdesk.Close.Days",
+      "displayName": "Days a ticket stays solved before it is closed",
+      "description": "A solved ticket becomes closed after this many days. The default is 7.",
+      "valueType": "integer",
+      "default": 7,
+      "scope": "tenant"
+    },
+    {
       "name": "Helpdesk.Mail.LoopLimit",
       "displayName": "Messages one address may send in an hour",
       "description": "After this many messages in an hour an address opens no tickets for an hour. The default is 20.",
