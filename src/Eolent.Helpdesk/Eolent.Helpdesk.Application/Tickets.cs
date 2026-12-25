@@ -167,6 +167,9 @@ public static class HelpdeskEvents
     /// <summary>The ticket was merged into another (PRD T6).</summary>
     public const string TicketMerged = "helpdesk.ticket.merged";
 
+    /// <summary>A ticket's personal data was erased (PRD D1).</summary>
+    public const string TicketErased = "helpdesk.ticket.erased";
+
     /// <summary>A public message was added.</summary>
     public const string TicketReplied = "helpdesk.ticket.replied";
 

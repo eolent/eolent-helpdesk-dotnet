@@ -76,6 +76,10 @@
       "parent": "Helpdesk.Rules.Manage"
     },
     {
+      "name": "Helpdesk.Erase",
+      "displayName": "Erase the personal data of a ticket"
+    },
+    {
       "name": "Helpdesk.Reports.Read",
       "displayName": "Read the reports"
     },
@@ -325,6 +329,12 @@
       "direction": "publishes",
       "entity": "Ticket",
       "description": "A ticket was merged into another ticket of the same requester."
+    },
+    {
+      "name": "helpdesk.ticket.erased",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The personal data of a ticket was erased. The data carries the ticket id only."
     }
   ],
   "jobs": [
@@ -845,6 +855,15 @@
       "path": "/api/v1/helpdesk/tickets/{ticketId}",
       "description": "Change the subject, priority, category, assignee, company, team (the ticket keeps its priority when the team changes; an assignee outside the new team is cleared) or the due times firstResponseDueAt and resolutionDueAt (JSON Merge Patch; UTC times in ISO 8601); a closed ticket is refused with 409.",
       "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
+      "operationId": "helpdeskTicketsErase",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/actions/erase",
+      "description": "Erase the personal data of a ticket on a data-protection request: the subject becomes a placeholder, the files of its messages (texts and attachments) and the addresses of their participants are removed, satisfaction comments and time-entry notes are cleared. The number, status, times, team, priority and history stay; a ticket that is not closed is closed first. It cannot be undone. Erasing an erased ticket changes nothing.",
+      "permission": "Helpdesk.Erase",
       "tenancy": "tenantScoped",
       "entity": "Ticket"
     },

@@ -596,6 +596,7 @@ public abstract class HelpdeskDataContract
     [Trait("requirement", "Q3")]
     [Trait("requirement", "Q6")]
     [Trait("requirement", "Q7")]
+    [Trait("requirement", "D1")]
     public async Task The_reports_filter_and_count_in_the_database_and_leave_out_spam_merged_and_other_tenants()
     {
         await using var host = NewHost();
@@ -654,6 +655,20 @@ public abstract class HelpdeskDataContract
         Assert.Equal(30, minutes.Single().Minutes);
         Assert.Equal(team, minutes.Single().TeamId);
         Assert.Equal(2, (await ReadAsync(s => s.TimeAsync(all with { To = new DateOnly(2026, 12, 31) }, 100, CancellationToken.None))).Count);
+
+        // The erasure store finds the participants of a list of messages and the rows of one ticket.
+        var message = Guid.NewGuid();
+        await InMailAsync(host, TenantA, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<MessageParticipant>().AddRange(
+                new MessageParticipant { Id = Guid.NewGuid(), MessageId = message, Role = "from", Address = "a@example.test", AddressKey = "a@example.test" },
+                new MessageParticipant { Id = Guid.NewGuid(), MessageId = Guid.NewGuid(), Role = "from", Address = "b@example.test", AddressKey = "b@example.test" });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+        Assert.Single(await InMailAsync(host, TenantA, sp => new EfErasureStore(sp.GetRequiredService<EolentDbContext>()).GetParticipantsAsync([message], CancellationToken.None)));
+        Assert.Single(await InMailAsync(host, TenantA, sp => new EfErasureStore(sp.GetRequiredService<EolentDbContext>()).GetTimeEntriesAsync(tickets[0].Id, CancellationToken.None)));
     }
 
     [Fact]

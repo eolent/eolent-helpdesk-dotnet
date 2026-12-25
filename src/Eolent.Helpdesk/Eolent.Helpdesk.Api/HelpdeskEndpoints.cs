@@ -43,7 +43,8 @@ public sealed record TicketResponse(
     long? FirstResponseSeconds = null,
     long? ResolutionSeconds = null,
     long? FirstResponseBusinessSeconds = null,
-    long? ResolutionBusinessSeconds = null);
+    long? ResolutionBusinessSeconds = null,
+    DateTimeOffset? ErasedAt = null);
 
 /// <summary>The envelope of a list of tickets (spec/api-conventions.md section 5).</summary>
 public sealed record TicketListResponse(IReadOnlyList<TicketResponse> Items, string? NextCursor, int? TotalCount = null);
@@ -216,6 +217,13 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<MarkSpamResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/erase", (Func<string, HttpContext, TicketService, ErasureService, Task<IResult>>)EraseAsync)
+            .RequirePermission("Helpdesk.Erase")
+            .EolentOperation(Module, "helpdeskTicketsErase", Tenancy.TenantScoped, "Ticket", "Erase the personal data of a ticket on a data-protection request: the subject becomes a placeholder, the files of its messages (texts and attachments) and the addresses of their participants are removed, satisfaction comments and time-entry notes are cleared. The number, status, times, team, priority and history stay; a ticket that is not closed is closed first. It cannot be undone. Erasing an erased ticket changes nothing.")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<TicketResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/actions/merge", (Func<string, HttpContext, TicketService, MergeService, Task<IResult>>)MergeAsync)
             .RequirePermission("Helpdesk.Tickets.Merge")
             .EolentOperation(Module, "helpdeskTicketsMerge", Tenancy.TenantScoped, "Ticket", "Merge the ticket into another ticket of the same requester (targetId): its messages and links move to the surviving ticket, it becomes closed with a link mergedInto, and a later message to it is added to the survivor. The answer is the surviving ticket. Tickets of different requesters are refused with 422, a closed ticket (either one) with 409. A merge cannot be undone.")
@@ -1149,7 +1157,7 @@ public static class HelpdeskEndpoints
         return Results.NoContent();
     }
 
-    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds, t.FirstResponseBusinessSeconds, t.ResolutionBusinessSeconds);
+    private static TicketResponse Show(Ticket t) => new(t.Id, t.Number, t.Subject, t.RequesterKind, t.RequesterId, t.CompanyId, t.Status, t.Priority, t.Category, t.TeamId, t.AssigneeId, t.Channel, t.FollowUpOfId, t.LastMessageAt, t.SolvedAt, t.ClosedAt, t.Version, t.CreatedAt, t.UpdatedAt, t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.FirstResponseSeconds, t.ResolutionSeconds, t.FirstResponseBusinessSeconds, t.ResolutionBusinessSeconds, t.ErasedAt);
 
     private static OptionResponse Show(OptionValue o) => new(o.Id, o.Kind, o.Code, OptionService.NamesOf(o), o.Position, o.Active, o.Version);
 
@@ -1231,6 +1239,15 @@ public static class HelpdeskEndpoints
         var result = await spam.MarkAsync(ticket, body, context.RequestAborted).ConfigureAwait(false);
         context.Response.SetETag(ticket);
         return Results.Ok(new MarkSpamResponse(Show(ticket), result.SenderBlocked));
+    }
+
+    private static async Task<IResult> EraseAsync(string ticketId, HttpContext context, TicketService tickets, ErasureService erasure)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(ticket);
+        await erasure.EraseAsync(ticket, context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(ticket);
+        return Results.Ok(Show(ticket));
     }
 
     private static async Task<IResult> HistoryAsync(string ticketId, HttpContext context, TicketService service)

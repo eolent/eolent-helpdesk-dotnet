@@ -406,6 +406,25 @@ public sealed class EfMergeStore(EolentDbContext context) : IMergeStore
         => await context.Set<TicketLink>().Where(l => l.TicketId == ticketId || l.TargetTicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
 }
 
+/// <summary>The erasure store over the application's context.</summary>
+public sealed class EfErasureStore(EolentDbContext context) : IErasureStore
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TicketMessage>> GetMessagesAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TicketMessage>().Where(m => m.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MessageParticipant>> GetParticipantsAsync(IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken)
+        => await context.Set<MessageParticipant>().Where(p => messageIds.Contains(p.MessageId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TimeEntry>> GetTimeEntriesAsync(Guid ticketId, CancellationToken cancellationToken)
+        => await context.Set<TimeEntry>().Where(e => e.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public void Remove(MessageParticipant participant) => context.Set<MessageParticipant>().Remove(participant);
+}
+
 /// <summary>The team store over the application's context.</summary>
 public sealed class EfTeamStore(EolentDbContext context) : ITeamStore
 {
