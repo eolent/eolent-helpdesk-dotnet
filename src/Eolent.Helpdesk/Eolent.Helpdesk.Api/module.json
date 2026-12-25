@@ -114,6 +114,14 @@
       "scope": "tenant"
     },
     {
+      "name": "Helpdesk.Satisfaction.Enabled",
+      "displayName": "Ask requesters to rate solved tickets",
+      "description": "When on (the default), a ticket that becomes solved asks its requester once to rate it.",
+      "valueType": "boolean",
+      "default": true,
+      "scope": "tenant"
+    },
+    {
       "name": "Helpdesk.Mail.LoopLimit",
       "displayName": "Messages one address may send in an hour",
       "description": "After this many messages in an hour an address opens no tickets for an hour. The default is 20.",
@@ -216,6 +224,15 @@
       "auditing": true
     },
     {
+      "name": "SatisfactionRating",
+      "description": "The request to rate a solved ticket and the requester's rating.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "comment"
+      ]
+    },
+    {
       "name": "TimeEntry",
       "description": "Time a support user spent on a ticket.",
       "tenancy": "tenantScoped",
@@ -264,6 +281,18 @@
       "direction": "publishes",
       "entity": "Ticket",
       "description": "The ticket moved to solved."
+    },
+    {
+      "name": "helpdesk.ticket.rating-requested",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "A ticket became solved for the first time and its requester is asked to rate it; carries the ticket id only."
+    },
+    {
+      "name": "helpdesk.ticket.rated",
+      "direction": "publishes",
+      "entity": "Ticket",
+      "description": "The requester rated the ticket; carries the score, never the comment."
     },
     {
       "name": "helpdesk.ticket.replied",
@@ -377,6 +406,11 @@
       "code": "Helpdesk.Time.NotOwn",
       "status": 403,
       "description": "The entry is another person's; changing it needs Helpdesk.Time.Manage."
+    },
+    {
+      "code": "Helpdesk.Rating.NotRequested",
+      "status": 409,
+      "description": "The ticket was never asked for a rating: ratings are off, or it has not been solved."
     },
     {
       "code": "Helpdesk.Articles.SlugTaken",
@@ -844,6 +878,24 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "TicketMessage"
+    },
+    {
+      "operationId": "helpdeskTicketsRatingGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/rating",
+      "description": "The request to rate a ticket and the rating: the score and comment are null until the requester rates; 404 when the ticket was never asked (ratings off, or never solved).",
+      "permission": "Helpdesk.Tickets.Read",
+      "tenancy": "tenantScoped",
+      "entity": "SatisfactionRating"
+    },
+    {
+      "operationId": "helpdeskTicketsRatingPut",
+      "method": "PUT",
+      "path": "/api/v1/helpdesk/tickets/{ticketId}/rating",
+      "description": "The requester of a ticket rates it: score good or bad and an optional comment of up to 2000 characters; sending it again changes the rating until the ticket is closed. Only the requester of the ticket (a user): any other caller gets 404; a ticket that was never asked, 409; a closed ticket, 409.",
+      "permission": "Helpdesk.Requester",
+      "tenancy": "tenantScoped",
+      "entity": "SatisfactionRating"
     },
     {
       "operationId": "helpdeskTicketsTags",

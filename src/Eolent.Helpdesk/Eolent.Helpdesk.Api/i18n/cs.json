@@ -25,6 +25,8 @@
   "Helpdesk.Time.UserOnly.Detail": "Čas zapisuje uživatel, ne agent.",
   "Helpdesk.Time.NotOwn.Title": "Cizí záznam",
   "Helpdesk.Time.NotOwn.Detail": "Záznam patří někomu jinému; jeho změna vyžaduje oprávnění spravovat záznamy času.",
+  "Helpdesk.Rating.NotRequested.Title": "Hodnocení nebylo vyžádáno",
+  "Helpdesk.Rating.NotRequested.Detail": "U požadavku nebylo hodnocení vyžádáno: hodnocení je vypnuté, nebo požadavek ještě nebyl vyřešen.",
   "Helpdesk.Articles.SlugTaken.Title": "Adresa je obsazená",
   "Helpdesk.Articles.SlugTaken.Detail": "Jiný článek v tomto jazyce už má tuto adresu.",
   "Helpdesk.Articles.VisibilityTooOpen.Title": "Příliš otevřený pro kategorii",

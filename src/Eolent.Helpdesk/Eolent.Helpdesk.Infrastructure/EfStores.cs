@@ -397,6 +397,17 @@ public sealed class EfTeamStore(EolentDbContext context) : ITeamStore
     public void Remove(TeamMember member) => context.Set<TeamMember>().Remove(member);
 }
 
+/// <summary>The rating store over the application's context.</summary>
+public sealed class EfSatisfactionStore(EolentDbContext context) : ISatisfactionStore
+{
+    /// <inheritdoc />
+    public Task<SatisfactionRating?> GetForTicketAsync(Guid ticketId, CancellationToken cancellationToken)
+        => context.Set<SatisfactionRating>().SingleOrDefaultAsync(r => r.TicketId == ticketId, cancellationToken);
+
+    /// <inheritdoc />
+    public void Add(SatisfactionRating rating) => context.Set<SatisfactionRating>().Add(rating);
+}
+
 /// <summary>The time store over the application's context.</summary>
 public sealed class EfTimeStore(EolentDbContext context) : ITimeStore
 {

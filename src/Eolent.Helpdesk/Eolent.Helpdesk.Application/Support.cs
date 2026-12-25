@@ -42,6 +42,9 @@ public static class HelpdeskErrors
     /// <summary>The entry is another person's and the caller does not hold <c>Helpdesk.Time.Manage</c> (PRD TE1): 403.</summary>
     public const string TimeNotOwn = "Helpdesk.Time.NotOwn";
 
+    /// <summary>The ticket was never asked for a rating: ratings are off, or it has not been solved (PRD SA1): 409.</summary>
+    public const string RatingNotRequested = "Helpdesk.Rating.NotRequested";
+
     /// <summary>An article's slug is already used in its language (PRD KB1): 409.</summary>
     public const string ArticleSlugTaken = "Helpdesk.Articles.SlugTaken";
 

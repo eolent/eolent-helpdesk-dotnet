@@ -552,6 +552,27 @@ public abstract class HelpdeskDataContract
     }
 
     [Fact]
+    [Trait("requirement", "SA1")]
+    [Trait("requirement", "X3")]
+    public async Task A_ticket_has_one_rating_per_tenant()
+    {
+        await using var host = NewHost();
+        var ticket = Guid.NewGuid();
+        Task AddAsync(Guid tenant) => InMailAsync(host, tenant, async sp =>
+        {
+            var context = sp.GetRequiredService<EolentDbContext>();
+            context.Set<SatisfactionRating>().Add(new SatisfactionRating { Id = Guid.NewGuid(), TicketId = ticket, RequestSentAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        await AddAsync(TenantA);
+        await Assert.ThrowsAnyAsync<Eolent.Kernel.Persistence.UniqueViolationException>(() => AddAsync(TenantA));
+        await AddAsync(TenantB);
+        Assert.NotNull(await InMailAsync(host, TenantA, async sp => await new EfSatisfactionStore(sp.GetRequiredService<EolentDbContext>()).GetForTicketAsync(ticket, CancellationToken.None)));
+    }
+
+    [Fact]
     [Trait("requirement", "TE1")]
     public async Task Time_entries_keep_their_day_and_are_read_per_tenant()
     {

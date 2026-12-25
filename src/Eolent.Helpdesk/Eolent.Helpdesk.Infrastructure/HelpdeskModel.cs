@@ -95,6 +95,15 @@ public sealed class HelpdeskModel : IModuleModel
             e.Property(static x => x.AddressKey).HasMaxLength(320).IsRequired();
             e.HasIndex(static x => new { x.TenantId, x.AddressKey }).IsUnique();
         });
+        modelBuilder.Entity<SatisfactionRating>(e =>
+        {
+            e.ToTable("helpdesk_satisfaction_ratings");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Score).HasMaxLength(10);
+            e.Property(static x => x.Comment).HasMaxLength(2000);
+            e.HasIndex(static x => new { x.TenantId, x.TicketId }).IsUnique();
+        });
         modelBuilder.Entity<TimeEntry>(e =>
         {
             e.ToTable("helpdesk_time_entries");

@@ -154,6 +154,12 @@ public static class HelpdeskEvents
     /// <summary>The ticket moved to solved.</summary>
     public const string TicketSolved = "helpdesk.ticket.solved";
 
+    /// <summary>A solved ticket asks its requester to rate it (PRD SA1).</summary>
+    public const string TicketRatingRequested = "helpdesk.ticket.rating-requested";
+
+    /// <summary>The requester rated the ticket (PRD SA1).</summary>
+    public const string TicketRated = "helpdesk.ticket.rated";
+
     /// <summary>The ticket was merged into another (PRD T6).</summary>
     public const string TicketMerged = "helpdesk.ticket.merged";
 
@@ -179,6 +185,7 @@ public sealed class TicketService(
     IIdGenerator ids,
     ChangeOrigin origin,
     Lazy<ITriggerRunner> triggers,
+    SatisfactionService satisfaction,
     TimeProvider time) : IHelpdesk
 {
     /// <summary>The names a ticket patch may carry.</summary>
@@ -489,6 +496,11 @@ public sealed class TicketService(
     {
         ArgumentNullException.ThrowIfNull(ticket);
         ApplyStatus(ticket, status);
+        if (status == TicketStatuses.Solved)
+        {
+            await satisfaction.RequestAsync(ticket, cancellationToken).ConfigureAwait(false);
+        }
+
         await MeasureBusinessAsync(ticket, false, status == TicketStatuses.Solved || ticket.ResolutionSeconds is null, cancellationToken).ConfigureAwait(false);
         await serviceLevels.ApplyAsync(ticket, ServiceLevelChanges.Status, cancellationToken).ConfigureAwait(false);
     }

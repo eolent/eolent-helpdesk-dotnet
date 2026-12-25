@@ -114,6 +114,9 @@ public sealed record ArticleVersionListResponse(IReadOnlyList<ArticleVersionResp
 /// <summary>A time entry (PRD TE1).</summary>
 public sealed record TimeEntryResponse(Guid Id, Guid TicketId, Guid UserId, int Minutes, string WorkDate, string? Note, bool Billable, string Version, DateTimeOffset CreatedAt);
 
+/// <summary>The request to rate a ticket and the rating (PRD SA1).</summary>
+public sealed record RatingResponse(Guid TicketId, string? Score, string? Comment, DateTimeOffset? RatedAt, DateTimeOffset RequestSentAt);
+
 /// <summary>The time entries that match, newest day first, at most 500.</summary>
 public sealed record TimeEntryListResponse(IReadOnlyList<TimeEntryResponse> Items);
 
@@ -294,6 +297,16 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .EmitsETag()
             .Produces<TimeEntryResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/tickets/{ticketId}/rating", (Func<string, HttpContext, TicketService, SatisfactionService, Task<IResult>>)GetRatingAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskTicketsRatingGet", Tenancy.TenantScoped, "SatisfactionRating", "The request to rate a ticket and the rating: the score and comment are null until the requester rates; 404 when the ticket was never asked (ratings off, or never solved).")
+            .Produces<RatingResponse>(StatusCodes.Status200OK);
+        endpoints.MapPut("/api/v1/helpdesk/tickets/{ticketId}/rating", (Func<string, HttpContext, TicketService, SatisfactionService, Task<IResult>>)RateAsync)
+            .RequirePermission("Helpdesk.Requester")
+            .EolentOperation(Module, "helpdeskTicketsRatingPut", Tenancy.TenantScoped, "SatisfactionRating", "The requester of a ticket rates it: score good or bad and an optional comment of up to 2000 characters; sending it again changes the rating until the ticket is closed. Only the requester of the ticket (a user): any other caller gets 404; a ticket that was never asked, 409; a closed ticket, 409.")
+            .Accepts<RateTicket>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .Produces<RatingResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/time-entries", (Func<HttpContext, TimeService, Task<IResult>>)ListTimeAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskTimeList", Tenancy.TenantScoped, "TimeEntry", "The time logged in the tenant, newest day first, at most 500; every reader of tickets sees it, notes included; narrow it with the query parameters ticket, user (ids), from and to (days, yyyy-MM-dd, inclusive).")
@@ -657,6 +670,22 @@ public static class HelpdeskEndpoints
     {
         var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
         return Results.Json(Show(await service.ListAsync(ReadTimeFilter(context, ticket.Id), context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static RatingResponse Show(SatisfactionRating r) => new(r.TicketId, r.Score, r.Comment, r.RatedAt, r.RequestSentAt);
+
+    private static async Task<IResult> GetRatingAsync(string ticketId, HttpContext context, TicketService tickets, SatisfactionService service)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(Show(await service.GetRequiredAsync(ticket.Id, context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> RateAsync(string ticketId, HttpContext context, TicketService tickets, SatisfactionService service)
+    {
+        var ticket = await tickets.GetRequiredAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
+        var body = await context.Request.ReadFromJsonAsync<RateTicket>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        return Results.Ok(Show(await service.RateAsync(ticket, body, context.RequestAborted).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> ListTimeAsync(HttpContext context, TimeService service)
