@@ -1064,7 +1064,7 @@
       "operationId": "helpdeskViewsTickets",
       "method": "GET",
       "path": "/api/v1/helpdesk/views/{viewId}/tickets",
-      "description": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows.",
+      "description": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows; a deactivated view is 404 here.",
       "permission": "Helpdesk.Tickets.Read",
       "tenancy": "tenantScoped",
       "entity": "Ticket"

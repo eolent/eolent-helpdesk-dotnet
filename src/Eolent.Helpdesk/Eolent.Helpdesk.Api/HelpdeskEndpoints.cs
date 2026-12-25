@@ -519,7 +519,7 @@ public static class HelpdeskEndpoints
             .Produces<ViewResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/views/{viewId}/tickets", (Func<string, HttpContext, ViewService, TicketService, ListCursorCodec, TimeProvider, Task<IResult>>)ListViewTicketsAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
-            .EolentOperation(Module, "helpdeskViewsTickets", Tenancy.TenantScoped, "Ticket", "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows.")
+            .EolentOperation(Module, "helpdeskViewsTickets", Tenancy.TenantScoped, "Ticket", "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows; a deactivated view is 404 here.")
             .Produces<TicketListResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/saved-replies", (Func<HttpContext, SavedReplyService, Task<IResult>>)ListSavedRepliesAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
@@ -976,6 +976,12 @@ public static class HelpdeskEndpoints
     private static async Task<IResult> ListViewTicketsAsync(string viewId, HttpContext context, ViewService views, TicketService service, ListCursorCodec codec, TimeProvider time)
     {
         var view = await views.GetRequiredAsync(viewId, context.RequestAborted).ConfigureAwait(false);
+        if (view.Row is { Active: false })
+        {
+            // A deactivated view is gone for those who read through it; GET of the view itself still shows it, so that a manager can switch it on again.
+            throw EolentException.NotFound();
+        }
+
         var request = ListQueryParser.Parse(context.Request, TicketSpec);
         if (request.Sort.Count != 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending || request.Equal.Count > 0)
         {

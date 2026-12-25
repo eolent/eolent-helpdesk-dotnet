@@ -13491,7 +13491,7 @@
         "tags": [
           "helpdesk"
         ],
-        "summary": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows.",
+        "summary": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows; a deactivated view is 404 here.",
         "x-eolent-permission": "Helpdesk.Tickets.Read",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -13511,7 +13511,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows.",
+            "description": "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows; a deactivated view is 404 here.",
             "content": {
               "application/json": {
                 "schema": {

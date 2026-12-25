@@ -131,6 +131,7 @@ public sealed class ViewTests
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(host.Client(HelpdeskHost.Bob), HttpMethod.Post, "/api/v1/helpdesk/views", new { name = "Mine too" })).StatusCode);
         var inactive = await SendAsync(ann, HttpMethod.Patch, "/api/v1/helpdesk/views/" + view, new { active = false }, changed.Headers.ETag!.ToString());
         Assert.Equal(HttpStatusCode.OK, inactive.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/v1/helpdesk/views/{view}/tickets")).StatusCode);
         Assert.DoesNotContain((await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/views?active=true"))).GetProperty("items").EnumerateArray(), v => v.GetProperty("id").GetString() == view);
     }
 }
