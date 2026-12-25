@@ -7,6 +7,8 @@ using Eolent.Kernel.Audit;
 using Eolent.Kernel.Jobs;
 using Eolent.Kernel.Outbox;
 using Eolent.Kernel.Persistence;
+using Eolent.Kernel.Settings;
+using Eolent.Kernel.Tenants;
 
 namespace Eolent.Helpdesk.Application;
 
@@ -22,6 +24,10 @@ public sealed class TimeRuleService(
     IUnitOfWork unit,
     IOutbox outbox,
     IAuditTrail audit,
+    TicketService ticketService,
+    ChangeOrigin origin,
+    ISettings settings,
+    ITenantContext tenantContext,
     TimeProvider time)
 {
     /// <summary>The most times one rule fires in one run; the next run goes on with the rest.</summary>
@@ -34,10 +40,10 @@ public sealed class TimeRuleService(
     private const string Module = "helpdesk";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Runs every enabled time-based rule once and returns how many times a rule fired.</summary>
+    /// <summary>Closes the tickets solved long enough (PRD T2), then runs every enabled time-based rule once; returns how many tickets were closed plus how many times a rule fired.</summary>
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
-        var fired = 0;
+        var fired = await CloseSolvedAsync(cancellationToken).ConfigureAwait(false);
         foreach (var trigger in await triggers.ListEnabledAsync(TriggerEvents.Time, cancellationToken).ConfigureAwait(false))
         {
             TriggerCondition condition;
@@ -114,6 +120,49 @@ public sealed class TimeRuleService(
         // A trigger switched off during the run (an action failed) is saved even when nothing else changed.
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
         return fired;
+    }
+
+    /// <summary>
+    /// Closes the tickets that have been solved for <c>Helpdesk.Close.Days</c> days (PRD T2; a message from the requester moves a solved ticket back to open, so one still solved had none). Each is its own unit of
+    /// work, recorded in the history as a change by the system. Returns how many were closed.
+    /// </summary>
+    public async Task<int> CloseSolvedAsync(CancellationToken cancellationToken)
+    {
+        var days = await settings.GetAsync<int>(HelpdeskSettings.CloseDays, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
+        days = days <= 0 ? HelpdeskSettings.DefaultCloseDays : days;
+        var before = time.GetUtcNow().AddDays(-days);
+        var closed = 0;
+        var seen = 0;
+        Guid? after = null;
+        while (seen < MaxScannedPerRun && closed < MaxFiredPerRun)
+        {
+            var page = await tickets.FindSolvedBeforeAsync(before, after, Page, cancellationToken).ConfigureAwait(false);
+            foreach (var ticket in page)
+            {
+                if (closed >= MaxFiredPerRun)
+                {
+                    break;
+                }
+
+                using (origin.BySystem())
+                {
+                    await ticketService.ApplyStatusChangeAsync(ticket, TicketStatuses.Closed, cancellationToken).ConfigureAwait(false);
+                }
+
+                closed++;
+                await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            seen += page.Count;
+            if (page.Count < Page)
+            {
+                break;
+            }
+
+            after = page[^1].Id;
+        }
+
+        return closed;
     }
 
     /// <summary>Whether the time test holds beyond what the database judged: the business hours left to a due time.</summary>

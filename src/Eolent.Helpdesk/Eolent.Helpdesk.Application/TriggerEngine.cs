@@ -33,6 +33,15 @@ public sealed class ChangeOrigin
         return restore;
     }
 
+    /// <summary>Makes the changes those of the system itself (a job) until the returned scope is disposed, which restores what was there before.</summary>
+    public IDisposable BySystem()
+    {
+        var restore = new Restore(this, Source, TriggerId);
+        Source = ChangeSources.System;
+        TriggerId = null;
+        return restore;
+    }
+
     private sealed class Restore(ChangeOrigin owner, string source, Guid? triggerId) : IDisposable
     {
         public void Dispose()

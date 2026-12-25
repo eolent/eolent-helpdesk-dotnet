@@ -519,6 +519,12 @@ public abstract class HelpdeskDataContract
         Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(Priority: ["high"], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
         Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(Category: ["question"], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
         Assert.Equal(string.Empty, await FindAsync(new TriggerCondition(TeamId: [Guid.NewGuid()], Time: new TimeCondition(TimeKinds.Waiting, Days: 1))));
+
+        // T2: the solved tickets the close step finds (the solved time, else the status time, else the last change).
+        Assert.Equal("4", await InMailAsync<string>(host, TenantA, async sp
+            => string.Join(',', (await new EfTicketStore(sp.GetRequiredService<EolentDbContext>()).FindSolvedBeforeAsync(DateTimeOffset.UtcNow.AddDays(-1), null, 50, CancellationToken.None)).Select(static t => t.Number).Order())));
+        Assert.Equal(string.Empty, await InMailAsync<string>(host, TenantA, async sp
+            => string.Join(',', (await new EfTicketStore(sp.GetRequiredService<EolentDbContext>()).FindSolvedBeforeAsync(DateTimeOffset.UtcNow.AddDays(-5), null, 50, CancellationToken.None)).Select(static t => t.Number))));
     }
 
     [Fact]
