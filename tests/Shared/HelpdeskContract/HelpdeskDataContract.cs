@@ -593,6 +593,7 @@ public abstract class HelpdeskDataContract
     [Fact]
     [Trait("requirement", "Q1")]
     [Trait("requirement", "Q2")]
+    [Trait("requirement", "Q3")]
     [Trait("requirement", "Q6")]
     [Trait("requirement", "Q7")]
     public async Task The_reports_filter_and_count_in_the_database_and_leave_out_spam_merged_and_other_tenants()
@@ -603,11 +604,21 @@ public abstract class HelpdeskDataContract
         var now = DateTimeOffset.UtcNow;
         Ticket Make(long number, string channel, Guid? teamId, DateTimeOffset? solved = null, bool spam = false, Guid? mergedInto = null, DateTimeOffset? resolutionDue = null)
             => new() { Id = Guid.NewGuid(), Number = number, Subject = "s", RequesterKind = "person", RequesterId = Guid.NewGuid(), Status = solved is null ? "open" : "solved", TeamId = teamId, Token = "rep" + number, Channel = channel, CreatedAt = day, SolvedAt = solved, Spam = spam, MergedIntoId = mergedInto, ResolutionDueAt = resolutionDue, UpdatedAt = now, LastMessageAt = now };
-        var tickets = new[] { Make(1, "email", team, day.AddDays(1)), Make(2, "api", team, resolutionDue: day.AddDays(2)), Make(3, "email", null), Make(4, "email", team, spam: true), Make(5, "email", team, mergedInto: Guid.NewGuid()) };
+        var old = Make(6, "email", null);
+        old.CreatedAt = day.AddDays(-30);
+        old.Status = "closed";
+        old.ClosedAt = day.AddDays(-25);
+        var tickets = new[] { Make(1, "email", team, day.AddDays(1)), Make(2, "api", team, resolutionDue: day.AddDays(2)), Make(3, "email", null), Make(4, "email", team, spam: true), Make(5, "email", team, mergedInto: Guid.NewGuid()), old };
         await InMailAsync(host, TenantA, async sp =>
         {
             var context = sp.GetRequiredService<EolentDbContext>();
             context.Set<Ticket>().AddRange(tickets);
+            TicketChange Change(Ticket ticket, string field, string? from, string? to, DateTimeOffset at) => new() { Id = Guid.NewGuid(), TicketId = ticket.Id, Field = field, FromValue = from, ToValue = to, ChangedAt = at };
+            context.Set<TicketChange>().AddRange(
+                Change(tickets[0], "status", "new", "open", day),
+                Change(tickets[0], "status", "open", "solved", day.AddDays(1)),
+                Change(tickets[0], "priority", "normal", "high", day),
+                Change(old, "status", "open", "closed", day.AddDays(-25)));
             context.Set<SatisfactionRating>().AddRange(
                 new SatisfactionRating { Id = Guid.NewGuid(), TicketId = tickets[0].Id, Score = "good", Comment = "Fast", RatedAt = day.AddDays(2), RequestSentAt = day },
                 new SatisfactionRating { Id = Guid.NewGuid(), TicketId = tickets[1].Id, Score = null, RequestSentAt = day });
@@ -633,6 +644,9 @@ public abstract class HelpdeskDataContract
         Assert.Empty(await ReadAsync(s => s.TicketsAsync(all with { Channel = "form" }, ReportDate.Created, 100, CancellationToken.None)));
         Assert.Single(await ReadAsync(s => s.TicketsAsync(all, ReportDate.Due, 100, CancellationToken.None)));
         Assert.Equal((0, 1), await ReadAsync(s => s.OverdueAsync(all, day.AddDays(3), CancellationToken.None)));
+
+        Assert.Equal(3, (await ReadAsync(s => s.BacklogTicketsAsync(all, all.ToInstant, 100, CancellationToken.None))).Count);
+        Assert.Equal(["open", "solved"], (await ReadAsync(s => s.BacklogChangesAsync(all, all.ToInstant, 100, CancellationToken.None))).Select(static c => c.ToValue!));
 
         var ratings = await ReadAsync(s => s.RatingsAsync(all, 100, CancellationToken.None));
         Assert.Equal(("good", "Fast"), (ratings.Single().Score, ratings.Single().Comment));

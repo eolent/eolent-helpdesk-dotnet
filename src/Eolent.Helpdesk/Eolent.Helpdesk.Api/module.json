@@ -633,6 +633,15 @@
       "entity": "Option"
     },
     {
+      "operationId": "helpdeskReportsBacklog",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/reports/backlog",
+      "description": "Open tickets per status, team and age band at the end of each day of the range (at most 92 days) and now (PRD Q3), rebuilt from the history of status and team changes. The filters apply to the ticket's values now. Query: from and to (yyyy-MM-dd), optional team, assignee, category, channel, company.",
+      "permission": "Helpdesk.Reports.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Ticket"
+    },
+    {
       "operationId": "helpdeskReportsDue",
       "method": "GET",
       "path": "/api/v1/helpdesk/reports/due",

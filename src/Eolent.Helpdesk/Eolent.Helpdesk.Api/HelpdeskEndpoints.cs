@@ -492,6 +492,10 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<TriggerResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/reports/backlog", (Func<HttpContext, ReportService, Task<IResult>>)ReportBacklogAsync)
+            .RequirePermission("Helpdesk.Reports.Read")
+            .EolentOperation(Module, "helpdeskReportsBacklog", Tenancy.TenantScoped, "Ticket", "Open tickets per status, team and age band at the end of each day of the range (at most 92 days) and now (PRD Q3), rebuilt from the history of status and team changes. The filters apply to the ticket's values now. Query: from and to (yyyy-MM-dd), optional team, assignee, category, channel, company.")
+            .Produces<BacklogReport>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/reports/volume", (Func<HttpContext, ReportService, Task<IResult>>)ReportVolumeAsync)
             .RequirePermission("Helpdesk.Reports.Read")
             .EolentOperation(Module, "helpdeskReportsVolume", Tenancy.TenantScoped, "Ticket", "Tickets created and solved per day (UTC) and channel (PRD Q2). Query: from and to (yyyy-MM-dd, at most 366 days), optional team, assignee, category, channel, company. Spam, merged-away and erased tickets are not counted. A report that reached its row limit says truncated.")
@@ -962,6 +966,9 @@ public static class HelpdeskEndpoints
 
     private static ReportQuery ReportQueryOf(HttpContext context)
         => ReportService.Parse(QueryText(context, "from"), QueryText(context, "to"), QueryText(context, "team"), QueryText(context, "assignee"), QueryText(context, "category"), QueryText(context, "channel"), QueryText(context, "company"));
+
+    private static async Task<IResult> ReportBacklogAsync(HttpContext context, ReportService service)
+        => Results.Json(await service.BacklogAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
 
     private static async Task<IResult> ReportVolumeAsync(HttpContext context, ReportService service)
         => Results.Json(await service.VolumeAsync(ReportQueryOf(context), context.RequestAborted).ConfigureAwait(false));
