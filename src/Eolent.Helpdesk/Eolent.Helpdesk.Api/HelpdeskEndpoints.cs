@@ -1370,7 +1370,7 @@ public static class HelpdeskEndpoints
         return Results.Json(new MessageListResponse([.. page.Items.Select(static v => Show(v.Message, v.Body))], next));
     }
 
-    private static async Task<(MessagePage Page, string? Next)> ReadMessagePageAsync(HttpContext context, Ticket ticket, MessageService messages, ListCursorCodec codec, bool includeNotes)
+    private static async Task<(MessagePage Page, string? Next)> ReadMessagePageAsync(HttpContext context, Ticket ticket, MessageService messages, ListCursorCodec codec, bool includeNotes, bool withStrangers = true)
     {
         var request = ListQueryParser.Parse(context.Request, MessageSpec);
         if (request.Sort.Count != 1 || request.Sort[0].Property != "sentAt" || request.Sort[0].Descending)
@@ -1391,7 +1391,7 @@ public static class HelpdeskEndpoints
             after = new MessagePosition(sent, id);
         }
 
-        var page = await messages.ReadAsync(ticket.Id, includeNotes, request.Limit, after, context.RequestAborted).ConfigureAwait(false);
+        var page = await messages.ReadAsync(ticket.Id, includeNotes, request.Limit, after, context.RequestAborted, withStrangers).ConfigureAwait(false);
         string? next = page.HasMore ? codec.Encode(MessageCursor, request, [MergePatch.Stamp(page.Items[^1].Message.SentAt), page.Items[^1].Message.Id.ToString()]) : null;
         return (page, next);
     }
@@ -1421,9 +1421,9 @@ public static class HelpdeskEndpoints
     private static async Task<IResult> PortalMessagesAsync(string ticketId, HttpContext context, PortalService portal, MessageService messages, ListCursorCodec codec)
     {
         var ticket = await portal.GetOwnAsync(ParseId(ticketId), context.RequestAborted).ConfigureAwait(false);
-        var (page, next) = await ReadMessagePageAsync(context, ticket, messages, codec, includeNotes: false).ConfigureAwait(false);
-        // A message from a stranger who knew the ticket's token is not the requester's conversation.
-        return Results.Json(new PortalMessageListResponse([.. page.Items.Where(static v => !v.Message.FromStranger).Select(static v => new PortalMessageResponse(v.Message.Id, v.Message.Direction, v.Message.AuthorKind, v.Message.SentAt, v.Body))], next));
+        var (page, next) = await ReadMessagePageAsync(context, ticket, messages, codec, includeNotes: false, withStrangers: false).ConfigureAwait(false);
+        // A message from a stranger who knew the ticket's token is not the requester's conversation: the store leaves it out before any text is read.
+        return Results.Json(new PortalMessageListResponse([.. page.Items.Select(static v => new PortalMessageResponse(v.Message.Id, v.Message.Direction, v.Message.AuthorKind, v.Message.SentAt, v.Body))], next));
     }
 
     private static async Task<IResult> PortalAnswerAsync(string ticketId, HttpContext context, PortalService portal)

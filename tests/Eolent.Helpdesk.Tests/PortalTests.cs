@@ -5,6 +5,8 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Eolent.Helpdesk.Tests;
 
@@ -99,6 +101,29 @@ public sealed class PortalTests
 
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(eve, HttpMethod.Post, $"/api/v1/helpdesk/portal/tickets/{other}/messages", new { body = "Hi" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(eve, HttpMethod.Post, $"/api/v1/helpdesk/portal/tickets/{other}/actions/solve", null, "\"x\"")).StatusCode);
+
+        // A closed own ticket stays in the list and readable; spam and erased ones are neither.
+        var spam = await TicketOfAsync(ann, HelpdeskHost.Eve, "Spam");
+        var erased = await TicketOfAsync(ann, HelpdeskHost.Eve, "Erased");
+        var etag = (await ann.GetAsync("/api/v1/helpdesk/tickets/" + spam)).Headers.ETag!.ToString();
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Post, $"/api/v1/helpdesk/tickets/{spam}/actions/mark-spam", null, etag)).StatusCode);
+        etag = (await ann.GetAsync("/api/v1/helpdesk/tickets/" + erased)).Headers.ETag!.ToString();
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Post, $"/api/v1/helpdesk/tickets/{erased}/actions/erase", null, etag)).StatusCode);
+        var closed = await TicketOfAsync(ann, HelpdeskHost.Eve, "Closed");
+        etag = (await ann.GetAsync("/api/v1/helpdesk/tickets/" + closed)).Headers.ETag!.ToString();
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(ann, HttpMethod.Post, $"/api/v1/helpdesk/tickets/{closed}/actions/set-status", new { status = "solved" }, etag)).StatusCode);
+        await host.InScopeAsync(async sp =>
+        {
+            var context = sp.GetRequiredService<Eolent.Kernel.Data.EolentDbContext>();
+            (await context.Set<Eolent.Helpdesk.Domain.Ticket>().SingleAsync(t => t.Id == Guid.Parse(closed))).SolvedAt = DateTimeOffset.UtcNow.AddDays(-8);
+            await context.SaveChangesAsync();
+            return await sp.GetRequiredService<Eolent.Helpdesk.Application.TimeRuleService>().RunAsync(System.Threading.CancellationToken.None);
+        });
+        Assert.Equal("closed", (await HelpdeskHost.ReadAsync(await eve.GetAsync("/api/v1/helpdesk/portal/tickets/" + closed))).GetProperty("status").GetString());
+        var visible = (await HelpdeskHost.ReadAsync(await eve.GetAsync("/api/v1/helpdesk/portal/tickets"))).GetProperty("items").EnumerateArray().Select(static t => t.GetProperty("id").GetString()).ToList();
+        Assert.Equal(new[] { closed, mine }.Order(), visible.Order());
+        Assert.Equal(HttpStatusCode.NotFound, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets/" + spam)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await eve.GetAsync("/api/v1/helpdesk/portal/tickets/" + erased)).StatusCode);
 
         // Support staff without the requester permission, and people without any, are refused.
         Assert.Equal(HttpStatusCode.Forbidden, (await ann.GetAsync("/api/v1/helpdesk/portal/tickets")).StatusCode);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Helpdesk.Domain;
@@ -31,8 +32,9 @@ public sealed class PortalService(TicketService tickets, MessageService messages
     public async Task<IReadOnlyList<Ticket>> ListAsync(int limit, CancellationToken cancellationToken)
     {
         var caller = Caller();
-        var page = await tickets.ListAsync(new TicketFilter(null, null, false, null, null, caller), Math.Clamp(limit, 1, MaxList), null, cancellationToken).ConfigureAwait(false);
-        return page.Items;
+        // Every status, closed included: the requester keeps seeing what was closed. The store already leaves out spam; erased tickets are left out here, as in GetOwnAsync.
+        var page = await tickets.ListAsync(new TicketFilter(null, null, false, null, null, caller, Statuses: TicketStatuses.All), Math.Clamp(limit, 1, MaxList), null, cancellationToken).ConfigureAwait(false);
+        return [.. page.Items.Where(t => Visible(t, caller))];
     }
 
     /// <summary>The caller's own ticket, or 404.</summary>
@@ -40,7 +42,7 @@ public sealed class PortalService(TicketService tickets, MessageService messages
     {
         var caller = Caller();
         var ticket = await tickets.FindAsync(id, cancellationToken).ConfigureAwait(false);
-        return ticket is { ErasedAt: null } && ticket.RequesterKind == RequesterKinds.User && ticket.RequesterId == caller ? ticket : throw EolentException.NotFound();
+        return ticket is not null && Visible(ticket, caller) ? ticket : throw EolentException.NotFound();
     }
 
     /// <summary>Opens a ticket for the caller on the channel <c>portal</c>, with the first message, in one unit of work.</summary>
@@ -74,6 +76,9 @@ public sealed class PortalService(TicketService tickets, MessageService messages
 
     /// <summary>The caller marks their ticket solved. A closed ticket is refused (409); a solved one stays as it is.</summary>
     public Task SolveAsync(Ticket ticket, CancellationToken cancellationToken) => tickets.SetStatusAsync(ticket, TicketStatuses.Solved, cancellationToken);
+
+    // The one rule of what a requester sees: their own tickets (as a user), not spam, not erased.
+    private static bool Visible(Ticket ticket, Guid caller) => ticket is { ErasedAt: null, Spam: false } && ticket.RequesterKind == RequesterKinds.User && ticket.RequesterId == caller;
 
     private Guid Caller() => callers.Current is { Kind: PrincipalKind.User } caller ? caller.Id : throw EolentException.NotFound();
 }

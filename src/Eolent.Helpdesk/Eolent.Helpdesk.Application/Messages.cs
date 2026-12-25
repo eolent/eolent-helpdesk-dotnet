@@ -47,8 +47,8 @@ public sealed record MessagePage(IReadOnlyList<MessageView> Items, bool HasMore)
 /// <summary>The persistence the message use cases need.</summary>
 public interface IMessageStore
 {
-    /// <summary>A page of the messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out.</summary>
-    Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, int limit, MessagePosition? after, CancellationToken cancellationToken);
+    /// <summary>A page of the messages of a ticket, oldest first; <paramref name="publicOnly"/> leaves the internal notes out and <paramref name="withStrangers"/> false leaves out the messages of strangers.</summary>
+    Task<MessageRows> GetAsync(Guid ticketId, bool publicOnly, bool withStrangers, int limit, MessagePosition? after, CancellationToken cancellationToken);
 
     /// <summary>Starts tracking a message.</summary>
     void Add(TicketMessage message);
@@ -250,9 +250,9 @@ public sealed class MessageService(
     /// A page of the messages of a ticket with their text, oldest first; the notes only when <paramref name="includeNotes"/> (the support side). Opening a text is an audit entry of the files module, so a
     /// page is small on purpose.
     /// </summary>
-    public async Task<MessagePage> ReadAsync(Guid ticketId, bool includeNotes, int limit, MessagePosition? after, CancellationToken cancellationToken)
+    public async Task<MessagePage> ReadAsync(Guid ticketId, bool includeNotes, int limit, MessagePosition? after, CancellationToken cancellationToken, bool withStrangers = true)
     {
-        var rows = await store.GetAsync(ticketId, !includeNotes, limit, after, cancellationToken).ConfigureAwait(false);
+        var rows = await store.GetAsync(ticketId, !includeNotes, withStrangers, limit, after, cancellationToken).ConfigureAwait(false);
         var views = new List<MessageView>(rows.Items.Count);
         foreach (var row in rows.Items)
         {
