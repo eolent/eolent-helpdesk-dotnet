@@ -114,6 +114,12 @@ public sealed record ArticleVersionListResponse(IReadOnlyList<ArticleVersionResp
 /// <summary>A time entry (PRD TE1).</summary>
 public sealed record TimeEntryResponse(Guid Id, Guid TicketId, Guid UserId, int Minutes, string WorkDate, string? Note, bool Billable, string Version, DateTimeOffset CreatedAt);
 
+/// <summary>A view (PRD AS1): the built-in ones have a code as id and no version.</summary>
+public sealed record ViewResponse(string Id, string Name, bool BuiltIn, ViewFilter Filter, bool Active, string? Version);
+
+/// <summary>The views a caller may use.</summary>
+public sealed record ViewListResponse(IReadOnlyList<ViewResponse> Items);
+
 /// <summary>The request to rate a ticket and the rating (PRD SA1).</summary>
 public sealed record RatingResponse(Guid TicketId, string? Score, string? Comment, DateTimeOffset? RatedAt, DateTimeOffset RequestSentAt);
 
@@ -486,6 +492,35 @@ public static class HelpdeskEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .EmitsETag()
             .Produces<TriggerResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/views", (Func<HttpContext, ViewService, Task<IResult>>)ListViewsAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskViewsList", Tenancy.TenantScoped, "TicketView", "The views: the five built-in ones (mine, my-teams-unassigned, all-open, overdue, waiting; the id is the code) and the ones the tenant defined, by name. active=true leaves out the inactive defined views.")
+            .Produces<ViewListResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/views", (Func<HttpContext, ViewService, Task<IResult>>)CreateViewAsync)
+            .RequirePermission("Helpdesk.Views.Manage")
+            .EolentOperation(Module, "helpdeskViewsCreate", Tenancy.TenantScoped, "TicketView", "Define a view: a name (unique without regard to case; 409 when taken) and a filter, every property of which must hold: status, priority, category and teamId (lists: any of), myTeams (true: a team the caller belongs to), assignee (me, none or a user id), tag, overdue (true) and dueBefore (a time: not solved or closed with an unmet due time before it). A misspelled property is refused.")
+            .Idempotent()
+            .Accepts<CreateView>("application/json")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<ViewResponse>(StatusCodes.Status201Created);
+        endpoints.MapGet("/api/v1/helpdesk/views/{viewId}", (Func<string, HttpContext, ViewService, Task<IResult>>)GetViewAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskViewsGet", Tenancy.TenantScoped, "TicketView", "One view, by built-in code or id.")
+            .EmitsETag()
+            .Produces<ViewResponse>(StatusCodes.Status200OK);
+        endpoints.MapPatch("/api/v1/helpdesk/views/{viewId}", (Func<string, HttpContext, ViewService, Task<IResult>>)UpdateViewAsync)
+            .RequirePermission("Helpdesk.Views.Manage")
+            .EolentOperation(Module, "helpdeskViewsUpdate", Tenancy.TenantScoped, "TicketView", "Change the name, the filter (it replaces the old one) or the active flag of a defined view. A view is deactivated, never deleted; the built-in views cannot be changed (404).")
+            .Accepts<UpdateView>("application/json")
+            .RequiresIfMatch()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .EmitsETag()
+            .Produces<ViewResponse>(StatusCodes.Status200OK);
+        endpoints.MapGet("/api/v1/helpdesk/views/{viewId}/tickets", (Func<string, HttpContext, ViewService, TicketService, ListCursorCodec, TimeProvider, Task<IResult>>)ListViewTicketsAsync)
+            .RequirePermission("Helpdesk.Tickets.Read")
+            .EolentOperation(Module, "helpdeskViewsTickets", Tenancy.TenantScoped, "Ticket", "The tickets of a view for the caller, newest first, paged like the ticket list (limit, cursor, include total). The filter of the view is the only filter; spam never shows; a deactivated view is 404 here.")
+            .Produces<TicketListResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/saved-replies", (Func<HttpContext, SavedReplyService, Task<IResult>>)ListSavedRepliesAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskSavedRepliesList", Tenancy.TenantScoped, "SavedReply", "The saved replies, those for everyone first, then by team and name. active=true leaves out the inactive ones; team shows those for everyone and those of one team.")
@@ -903,6 +938,60 @@ public static class HelpdeskEndpoints
         return Results.Ok(Show(TriggerService.Read(trigger)));
     }
 
+    private static ViewResponse Show(ViewInfo v) => new(v.Id, v.Name, v.BuiltIn, v.Filter, v.Row?.Active ?? true, v.Row?.Version);
+
+    private static async Task<IResult> ListViewsAsync(HttpContext context, ViewService service)
+    {
+        var activeOnly = context.Request.Query.TryGetValue("active", out var a) && a.Count > 0 && (a[0] is "true" or "false" ? a[0] == "true" : throw new EolentValidationException([ValidationItem.InvalidParameter("active")]));
+        return Results.Json(new ViewListResponse([.. (await service.ListAsync(activeOnly, context.RequestAborted).ConfigureAwait(false)).Select(static v => Show(v))]));
+    }
+
+    private static async Task<IResult> CreateViewAsync(HttpContext context, ViewService service)
+    {
+        var view = await service.CreateAsync(await ReadBodyAsync<CreateView>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(view);
+        return Results.Created($"/api/v1/helpdesk/views/{view.Id}", Show(await service.GetRequiredAsync(view.Id.ToString(), context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> GetViewAsync(string viewId, HttpContext context, ViewService service)
+    {
+        var view = await service.GetRequiredAsync(viewId, context.RequestAborted).ConfigureAwait(false);
+        if (view.Row is not null)
+        {
+            context.Response.SetETag(view.Row);
+        }
+
+        return Results.Ok(Show(view));
+    }
+
+    private static async Task<IResult> UpdateViewAsync(string viewId, HttpContext context, ViewService service)
+    {
+        var row = await service.GetRowRequiredAsync(ParseId(viewId), context.RequestAborted).ConfigureAwait(false);
+        context.Request.CheckIfMatch(row);
+        await service.UpdateAsync(row, await ReadBodyAsync<UpdateView>(context).ConfigureAwait(false), context.RequestAborted).ConfigureAwait(false);
+        context.Response.SetETag(row);
+        return Results.Ok(Show(await service.GetRequiredAsync(row.Id.ToString(), context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> ListViewTicketsAsync(string viewId, HttpContext context, ViewService views, TicketService service, ListCursorCodec codec, TimeProvider time)
+    {
+        var view = await views.GetRequiredAsync(viewId, context.RequestAborted).ConfigureAwait(false);
+        if (view.Row is { Active: false })
+        {
+            // A deactivated view is gone for those who read through it; GET of the view itself still shows it, so that a manager can switch it on again.
+            throw EolentException.NotFound();
+        }
+
+        var request = ListQueryParser.Parse(context.Request, TicketSpec);
+        if (request.Sort.Count != 1 || request.Sort[0].Property != "createdAt" || !request.Sort[0].Descending || request.Equal.Count > 0)
+        {
+            throw new EolentValidationException([ValidationItem.InvalidParameter("sort")]);
+        }
+
+        var filter = await views.ToTicketFilterAsync(view.Filter, time.GetUtcNow(), context.RequestAborted).ConfigureAwait(false);
+        return await PageTicketsAsync(context, request, filter, service, codec).ConfigureAwait(false);
+    }
+
     private static async Task<IResult> ListSavedRepliesAsync(HttpContext context, SavedReplyService service)
     {
         Guid? team = null;
@@ -1138,6 +1227,11 @@ public static class HelpdeskEndpoints
         var assignee = One("assignee");
         var assigneeId = assignee is null or "none" ? null : ReadGuid("filter[assignee]", assignee);
         var filter = new TicketFilter(status, assigneeId, assignee == "none", priority, One("category"), ReadGuid("filter[requester]", One("requester")), OverdueNow(), ReadGuid("filter[team]", One("team")), TagService.KeyOf(One("tag")) is { } tagKey ? tagKey : (One("tag") is null ? null : throw new EolentValidationException([ValidationItem.InvalidParameter("filter[tag]")])));
+        return await PageTicketsAsync(context, request, filter, service, codec).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> PageTicketsAsync(HttpContext context, ListRequest request, TicketFilter filter, TicketService service, ListCursorCodec codec)
+    {
         TicketPosition? after = null;
         if (request.Cursor is not null)
         {
