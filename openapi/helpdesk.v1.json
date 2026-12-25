@@ -3617,7 +3617,26 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "key": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "minutes": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "minutes"
+                        ]
+                      }
+                    },
+                    "byTeam": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "teamId": {
                             "type": [
                               "string",
                               "null"
@@ -3629,21 +3648,31 @@
                           }
                         },
                         "required": [
-                          "key",
+                          "teamId",
                           "minutes"
                         ]
-                      }
-                    },
-                    "byTeam": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/properties/byUser/items"
                       }
                     },
                     "byCompany": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/properties/byUser/items"
+                        "type": "object",
+                        "properties": {
+                          "companyId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "minutes": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "companyId",
+                          "minutes"
+                        ]
                       }
                     },
                     "truncated": {

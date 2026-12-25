@@ -103,11 +103,23 @@ public sealed record RatingComment(Guid TicketId, string Score, string Comment, 
 /// <summary>The satisfaction report (PRD Q6).</summary>
 public sealed record SatisfactionReport(int Good, int Bad, decimal? GoodShare, IReadOnlyList<RatingComment> Comments, bool Truncated);
 
-/// <summary>Minutes logged by one person, team or company, or on one billable flag (<c>Key</c> is null for no team or company).</summary>
-public sealed record TimeGroup(Guid? Key, int Minutes);
+/// <summary>Minutes logged by one person.</summary>
+/// <param name="UserId">The person.</param>
+/// <param name="Minutes">The minutes.</param>
+public sealed record TimeByUser(Guid UserId, int Minutes);
+
+/// <summary>Minutes logged on the tickets of one team; <c>TeamId</c> is null for tickets without a team.</summary>
+/// <param name="TeamId">The team.</param>
+/// <param name="Minutes">The minutes.</param>
+public sealed record TimeByTeam(Guid? TeamId, int Minutes);
+
+/// <summary>Minutes logged on the tickets of one company; <c>CompanyId</c> is null for tickets without a company.</summary>
+/// <param name="CompanyId">The company.</param>
+/// <param name="Minutes">The minutes.</param>
+public sealed record TimeByCompany(Guid? CompanyId, int Minutes);
 
 /// <summary>The logged-time report (PRD Q7).</summary>
-public sealed record TimeReport(int Minutes, int BillableMinutes, IReadOnlyList<TimeGroup> ByUser, IReadOnlyList<TimeGroup> ByTeam, IReadOnlyList<TimeGroup> ByCompany, bool Truncated);
+public sealed record TimeReport(int Minutes, int BillableMinutes, IReadOnlyList<TimeByUser> ByUser, IReadOnlyList<TimeByTeam> ByTeam, IReadOnlyList<TimeByCompany> ByCompany, bool Truncated);
 
 /// <summary>The reports (PRD Q1 to Q7): computed from the stored tickets for a range, read-only, nothing stored.</summary>
 public sealed class ReportService(IReportStore store, TimeProvider time)
@@ -223,9 +235,9 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
         return new TimeReport(
             entries.Sum(static e => e.Minutes),
             entries.Where(static e => e.Billable).Sum(static e => e.Minutes),
-            Group(entries, static e => e.UserId),
-            Group(entries, static e => e.TeamId),
-            Group(entries, static e => e.CompanyId),
+            [.. entries.GroupBy(static e => e.UserId).Select(static g => new TimeByUser(g.Key, g.Sum(static e => e.Minutes))).OrderByDescending(static g => g.Minutes).ThenBy(static g => g.UserId)],
+            [.. entries.GroupBy(static e => e.TeamId).Select(static g => new TimeByTeam(g.Key, g.Sum(static e => e.Minutes))).OrderByDescending(static g => g.Minutes).ThenBy(static g => g.TeamId)],
+            [.. entries.GroupBy(static e => e.CompanyId).Select(static g => new TimeByCompany(g.Key, g.Sum(static e => e.Minutes))).OrderByDescending(static g => g.Minutes).ThenBy(static g => g.CompanyId)],
             entriesCut);
     }
 
@@ -234,9 +246,6 @@ public sealed class ReportService(IReportStore store, TimeProvider time)
 
     // The store is asked for one row more than the limit, so that exactly MaxRows rows are not reported as cut.
     private static (IReadOnlyList<T> Rows, bool Truncated) Cap<T>(IReadOnlyList<T> rows) => rows.Count > MaxRows ? ([.. rows.Take(MaxRows)], true) : (rows, false);
-
-    private static List<TimeGroup> Group(IReadOnlyList<ReportTime> entries, Func<ReportTime, Guid?> key)
-        => [.. entries.GroupBy(key).Select(static g => new TimeGroup(g.Key, g.Sum(static e => e.Minutes))).OrderByDescending(static g => g.Minutes).ThenBy(static g => g.Key)];
 
     // 0 = met, 1 = missed, 2 = still waiting.
     private static int Outcome(DateTimeOffset due, DateTimeOffset? done, DateTimeOffset now)

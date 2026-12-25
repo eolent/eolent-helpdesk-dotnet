@@ -138,9 +138,9 @@ public sealed class ReportTests
         Guid a = Guid.Parse("a0000000-0000-4000-8000-000000000001"), b = Guid.Parse("b0000000-0000-4000-8000-000000000002"), team = Guid.Parse("c0000000-0000-4000-8000-000000000003");
         var report = await new ReportService(new FakeStore([], [], [new(a, team, null, true, 30), new(a, null, null, false, 15), new(b, team, team, true, 60)]), new FixedTime()).TimeAsync(December, CancellationToken.None);
         Assert.Equal((105, 90), (report.Minutes, report.BillableMinutes));
-        Assert.Equal([(b, 60), (a, 45)], report.ByUser.Select(static g => (g.Key!.Value, g.Minutes)));
-        Assert.Equal([(team, 90), (null, 15)], report.ByTeam.Select(static g => (g.Key, g.Minutes)));
-        Assert.Equal([(team, 60), (null, 45)], report.ByCompany.Select(static g => (g.Key, g.Minutes)));
+        Assert.Equal([(b, 60), (a, 45)], report.ByUser.Select(static g => (g.UserId, g.Minutes)));
+        Assert.Equal([(team, 90), (null, 15)], report.ByTeam.Select(static g => (g.TeamId, g.Minutes)));
+        Assert.Equal([(team, 60), (null, 45)], report.ByCompany.Select(static g => (g.CompanyId, g.Minutes)));
     }
 
     [Fact]
