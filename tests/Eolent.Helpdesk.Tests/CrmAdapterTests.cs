@@ -88,4 +88,19 @@ public sealed class CrmAdapterTests
         public Task<Guid> AppendTimelineEntryAsync(CrmRecordRef contact, CrmTimelineAppend entry, CancellationToken cancellationToken)
             => throw new EolentException("Crm.Test.Refused", 422);
     }
+
+    [Fact]
+    [Trait("requirement", "SR1")]
+    public async Task The_renderer_fills_the_template_with_the_ticket_fields_and_renders_nothing_for_a_user()
+    {
+        var crm = new FakeCrmModuleClient("helpdesk");
+        var contact = crm.AddContact("ada@example.test", "person");
+        var template = Guid.NewGuid();
+        crm.AddTemplate(template, "Re: {{helpdesk.ticketSubject}}", "Ticket {{helpdesk.ticketNumber}}: {{helpdesk.ticketSubject}}", "en");
+        var renderer = new CrmSavedReplyRenderer(crm);
+        var ticket = new Ticket { Number = 7, Subject = "Printer jam", RequesterKind = contact.Kind, RequesterId = contact.Id };
+        var rendered = await renderer.RenderAsync(template, ticket, default);
+        Assert.Equal("Ticket 7: Printer jam", rendered?.Body);
+        Assert.Null(await renderer.RenderAsync(template, new Ticket { Number = 8, Subject = "x", RequesterKind = RequesterKinds.User, RequesterId = Guid.NewGuid() }, default));
+    }
 }

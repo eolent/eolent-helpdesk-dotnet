@@ -65,7 +65,7 @@ public interface ITriggerRunner
 
 /// <summary>
 /// The trigger engine (PRD TR2). Triggers run in order; each fires at most once per ticket and event; what the actions change fires the <c>changed</c> event again, to a depth of three, after which the
-/// chain stops and the audit says so. The actions that need the CRM (<c>sendSavedReply</c>, <c>notify</c>) are skipped and audited until its contracts arrive.
+/// chain stops and the audit says so. The action that needs the CRM's channels (<c>notify</c>) is skipped and audited.
 /// </summary>
 public sealed class TriggerEngine(
     ITriggerStore store,
@@ -75,6 +75,8 @@ public sealed class TriggerEngine(
     BusinessHours businessHours,
     ITeamStore teamStore,
     ITeamAssignment assignment,
+    ISavedReplyStore savedReplyStore,
+    ISavedReplyRenderer renderer,
     ChangeOrigin origin,
     IAuditTrail audit,
     IIdGenerator ids,
@@ -301,8 +303,25 @@ public sealed class TriggerEngine(
             case TriggerActionTypes.AddNote:
                 await messages.AddAutomaticNoteAsync(ticket, action.Text!, cancellationToken).ConfigureAwait(false);
                 break;
-            case TriggerActionTypes.SendSavedReply or TriggerActionTypes.Notify:
-                // These need the CRM (rendering a template, notifying through its channels); until its contracts arrive they are skipped and the audit says so.
+            case TriggerActionTypes.SendSavedReply:
+                var reply = action.SavedReplyId is { } replyId ? await savedReplyStore.GetAsync(replyId, cancellationToken).ConfigureAwait(false) : null;
+                var rendered = reply is { Active: true } ? await renderer.RenderAsync(reply.CrmTemplateId, ticket, cancellationToken).ConfigureAwait(false) : null;
+                if (rendered is null)
+                {
+                    // An inactive or removed reply, no CRM, or a requester the CRM does not know: nothing is sent and the audit says so.
+                    audit.RecordAction(Module, Entity, trigger.Id.ToString(), "skipped-" + action.Type);
+                }
+                else
+                {
+                    if (await messages.AddAutomaticReplyAsync(ticket, rendered.Body, cancellationToken).ConfigureAwait(false) is null)
+                    {
+                        audit.RecordAction(Module, Entity, trigger.Id.ToString(), "skipped-" + action.Type);
+                    }
+                }
+
+                break;
+            case TriggerActionTypes.Notify:
+                // Notifying needs the CRM's channels; until they are used here it is skipped and the audit says so.
                 audit.RecordAction(Module, Entity, trigger.Id.ToString(), "skipped-" + action.Type);
                 break;
             default:

@@ -131,6 +131,9 @@ public sealed class HelpdeskHost : IAsyncDisposable
     /// <summary>What the module queued as e-mail.</summary>
     public Outbox Mailed { get; } = new();
 
+    /// <summary>The renderer the rules use for saved replies; set its Text to change what a template comes out as.</summary>
+    public StubRenderer Renderer { get; } = new();
+
     private sealed class Directory : IPrincipalDirectory
     {
         public Task<IReadOnlyList<Guid>> GetRoleHolderIdsAsync(string roleName, CancellationToken cancellationToken)
@@ -173,6 +176,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.ITeamAssignment>(new Eolent.Helpdesk.Infrastructure.CrmTeamAssignment(new Eolent.Crm.Contracts.FakeCrmModuleClient("helpdesk")));
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.ISavedReplyRenderer>(Renderer);
         builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IServiceLevel>(ServiceLevel);
         builder.Services.AddEolentListQueries();
@@ -270,4 +274,14 @@ public sealed class HelpdeskHost : IAsyncDisposable
             System.IO.Directory.Delete(_files, recursive: true);
         }
     }
+}
+
+/// <summary>Fills any template with a fixed text that names the ticket's number, so a test can see what a rule sent.</summary>
+public sealed class StubRenderer : Eolent.Helpdesk.Application.ISavedReplyRenderer
+{
+    /// <summary>The text every template comes out as; null gives "Thanks, we got ticket N".</summary>
+    public string? Text { get; set; }
+
+    public Task<Eolent.Helpdesk.Application.RenderedReply?> RenderAsync(Guid templateId, Eolent.Helpdesk.Domain.Ticket ticket, CancellationToken cancellationToken)
+        => Task.FromResult<Eolent.Helpdesk.Application.RenderedReply?>(new Eolent.Helpdesk.Application.RenderedReply(Text ?? "Thanks, we got ticket " + ticket.Number));
 }

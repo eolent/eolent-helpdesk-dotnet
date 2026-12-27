@@ -234,6 +234,27 @@ public sealed class MessageService(
         return message;
     }
 
+    /// <summary>
+    /// Adds a public answer written by a trigger (PRD TR1, SR1) in the caller's unit of work, without committing, or null when nothing is sent (the ticket is closed, or the text is empty or too long): the author is the system, the answer is mailed like an agent's (never for a note, never to the
+    /// tenant's own desk) and put on the CRM timeline. The status is left alone and the answer does not count as the first response by a person.
+    /// </summary>
+    public async Task<TicketMessage?> AddAutomaticReplyAsync(Ticket ticket, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        // An earlier action of the same rule may have closed the ticket, and a template may come out empty or too long: that skips this one send and never throws, so the rule is not switched off for it.
+        var body = text?.Trim();
+        if (TicketStatuses.IsClosed(ticket.Status) || string.IsNullOrEmpty(body) || body.Length > MessageBodies.MaxChars)
+        {
+            return null;
+        }
+
+        var message = await NewMessageAsync(ticket, MessageVisibilities.Public, body, cancellationToken, automatic: true).ConfigureAwait(false);
+        _ = await mailOut.SendAsync(ticket, message, body, [], cancellationToken).ConfigureAwait(false);
+        message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
+        outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());
+        return message;
+    }
+
     /// <summary>Adds an internal note (PRD M1) and commits. A note is not sent, not shown to the requester, not logged on the CRM timeline and does not change the status.</summary>
     public async Task<TicketMessage> NoteAsync(Ticket ticket, AddNote request, CancellationToken cancellationToken)
     {
