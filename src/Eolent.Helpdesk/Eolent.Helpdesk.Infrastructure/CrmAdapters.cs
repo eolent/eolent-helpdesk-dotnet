@@ -1,0 +1,67 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Eolent.Crm.Contracts;
+using Eolent.Helpdesk.Application;
+using Eolent.Helpdesk.Domain;
+using Eolent.Kernel.Errors;
+
+namespace Eolent.Helpdesk.Infrastructure;
+
+/// <summary>
+/// The requester directory over the CRM (PRD CH2, K1): finds or creates the contact of an address through <see cref="ICrmModuleClient"/> and returns the lead or person as the requester of a ticket.
+/// An erased contact, or an address kept only as a hash of one, is not a requester: the mail is dropped (null) so that the delivery does not fail and repeat for ever.
+/// The CRM contracts give no address of a contact, so <see cref="AddressOfAsync"/> says nothing and the module falls back to the address the ticket was opened from.
+/// </summary>
+public sealed class CrmRequesterDirectory(ICrmModuleClient crm) : IRequesterDirectory
+{
+    /// <inheritdoc />
+    public async Task<RequesterRef?> FindOrCreateAsync(string address, string? name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        try
+        {
+            var contact = await crm.FindOrCreateContactByEmailAsync(address, string.IsNullOrWhiteSpace(name) ? address : name, cancellationToken).ConfigureAwait(false);
+            return new RequesterRef(contact.Kind, contact.Id);
+        }
+        catch (EolentException exception) when (exception.Code == CrmErrors.ContactErased)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<string?> AddressOfAsync(string kind, Guid id, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+}
+
+/// <summary>
+/// Puts a public message on the CRM timeline of the requester (PRD M4, K1) as an entry of this module: one entry per message (the message id is the event id, so a repeat writes nothing), a title with the
+/// ticket number and the direction and never the subject or the text, and a link to the ticket. A requester who is a user, or a contact the CRM has erased, gets nothing.
+/// </summary>
+public sealed class CrmMessageTimeline(ICrmModuleClient crm) : IMessageTimeline
+{
+    /// <inheritdoc />
+    public async Task<Guid?> LogAsync(Ticket ticket, TicketMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(message);
+        if (message.Visibility != MessageVisibilities.Public || ticket.RequesterKind is not (RequesterKinds.Lead or RequesterKinds.Person))
+        {
+            return null;
+        }
+
+        var kind = message.Direction == MessageDirections.In ? "ticket.message-in" : "ticket.message-out";
+        var title = message.Direction == MessageDirections.In ? $"Ticket #{ticket.Number}: message from the requester" : $"Ticket #{ticket.Number}: answer sent";
+        try
+        {
+            return await crm.AppendTimelineEntryAsync(
+                new CrmRecordRef(ticket.RequesterKind, ticket.RequesterId),
+                new CrmTimelineAppend(ticket.Id.ToString("D"), message.Id.ToString("D"), kind, title, $"/helpdesk/{ticket.Id:D}", message.SentAt),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (EolentException exception) when (exception.Code == CrmErrors.ContactErased)
+        {
+            return null;
+        }
+    }
+}

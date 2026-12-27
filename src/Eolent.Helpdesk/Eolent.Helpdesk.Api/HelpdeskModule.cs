@@ -1,4 +1,5 @@
 using System;
+using Eolent.Crm.Contracts;
 using Eolent.Helpdesk.Application;
 using Eolent.Helpdesk.Contracts;
 using Eolent.Helpdesk.Infrastructure;
@@ -17,6 +18,8 @@ namespace Eolent.Helpdesk.Api;
 /// </summary>
 public sealed class HelpdeskModule : EolentModule
 {
+    private const string CrmModuleName = "helpdesk";
+
     /// <inheritdoc />
     public override void ConfigureServices(IServiceCollection services)
     {
@@ -73,10 +76,10 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Mail.IInboundMailHandler, InboundMailHandler>());
 
         // The CRM adapter that finds or creates the requester of a mail replaces this one when the CRM is installed (PRD CH2).
-        services.TryAddSingleton<IRequesterDirectory, NoRequesterDirectory>();
+        services.TryAddScoped<IRequesterDirectory>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmRequesterDirectory(crm.ForModule(CrmModuleName)) : new NoRequesterDirectory());
 
         // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
-        services.TryAddSingleton<IMessageTimeline, NoMessageTimeline>();
+        services.TryAddScoped<IMessageTimeline>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmMessageTimeline(crm.ForModule(CrmModuleName)) : new NoMessageTimeline());
 
         // Other modules use this one only through its Contracts project (ADR 0009).
         services.TryAddScoped<IHelpdesk>(static provider => provider.GetRequiredService<TicketService>());
