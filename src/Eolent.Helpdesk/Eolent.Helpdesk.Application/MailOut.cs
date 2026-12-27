@@ -84,6 +84,32 @@ public sealed class MailOut(IMailStore mail, IRequesterDirectory directory, IMai
         return true;
     }
 
+    /// <summary>
+    /// Queues the request to rate a solved ticket (PRD SA1) to its requester, in the caller's unit of work: one mail per ticket (the key is the ticket id), with the link <paramref name="portalLink"/> and no
+    /// ticket text but the subject line. Nothing is queued when there is no address, the address is the tenant's own desk, or no mail module is installed; the portal asks all the same.
+    /// </summary>
+    public async Task<bool> SendRatingRequestAsync(Ticket ticket, string portalLink, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(portalLink);
+        var to = await directory.AddressOfAsync(ticket.RequesterKind, ticket.RequesterId, cancellationToken).ConfigureAwait(false)
+            ?? await mail.GetOpenerAddressAsync(ticket.Id, cancellationToken).ConfigureAwait(false);
+        if (to is null || !MailLimits.IsAddress(to) || (await mail.FindSupportKeysAsync([TicketMail.BaseKey(to)], cancellationToken).ConfigureAwait(false)).Contains(TicketMail.BaseKey(to)))
+        {
+            return false;
+        }
+
+        var body = $"Your request #{ticket.Number} was marked as solved. How did we do? Rate it in one click: {portalLink}";
+        var queued = await sender.QueueAsync(new MailMessage("helpdesk-rating-" + ticket.Id.ToString("N"), [to], SubjectOf(ticket), body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
+        if (queued == MailQueueResult.NotAvailable)
+        {
+            return false;
+        }
+
+        audit.RecordAction("helpdesk", "SatisfactionRating", ticket.Id.ToString(), "rating-mail");
+        return true;
+    }
+
     /// <summary>The subject of the mail for a ticket: <c>Re: subject [HD:token]</c>, at most 255 characters.</summary>
     public static string SubjectOf(Ticket ticket)
     {

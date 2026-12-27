@@ -150,4 +150,47 @@ public sealed class MailOutTests
             Assert.False(char.IsHighSurrogate(head[^1]), $"split at {plain}");
         }
     }
+
+    [Fact]
+    [Trait("requirement", "SA1")]
+    public async Task A_solved_ticket_mails_one_rating_request_with_a_portal_link_when_the_address_is_set_and_not_again()
+    {
+        await using var host = await HostAsync();
+        var (id, _) = await OpenAsync(host);
+        await host.InScopeAsync(async sp =>
+        {
+            await sp.GetRequiredService<Eolent.Kernel.Settings.ISettings>().SetAsync(HelpdeskSettings.PortalBaseUrl, Eolent.Kernel.Settings.SettingLevel.Tenant, "https://support.example.test/", new Eolent.Kernel.Settings.SettingContext(Eolent.Kernel.Testing.ConformanceFixture.TenantA));
+            return 0;
+        });
+
+        await SolveAsync(host, id);
+        var asked = Assert.Single(host.Mailed.Sent);
+        Assert.Equal([Requester], asked.To);
+        Assert.Contains("https://support.example.test/helpdesk/portal", asked.Text, StringComparison.Ordinal);
+
+        // Reopened and solved again: not asked again.
+        await SolveAsync(host, id, "open");
+        await SolveAsync(host, id);
+        Assert.Single(host.Mailed.Sent);
+    }
+
+    [Fact]
+    [Trait("requirement", "SA1")]
+    public async Task Without_a_portal_address_no_rating_mail_is_sent()
+    {
+        await using var host = await HostAsync();
+        var (id, _) = await OpenAsync(host);
+        await SolveAsync(host, id);
+        Assert.Empty(host.Mailed.Sent);
+    }
+
+    private static async Task SolveAsync(HelpdeskHost host, string id, string status = "solved")
+    {
+        var ann = host.Client(HelpdeskHost.Ann);
+        var etag = (await ann.GetAsync("/api/v1/helpdesk/tickets/" + id)).Headers.ETag!.ToString();
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/helpdesk/tickets/{id}/actions/set-status") { Content = HelpdeskHost.Json(new { status }) };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.TryAddWithoutValidation("If-Match", etag);
+        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(request)).StatusCode);
+    }
 }

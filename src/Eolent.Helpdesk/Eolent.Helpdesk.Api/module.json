@@ -134,6 +134,13 @@
       "scope": "tenant"
     },
     {
+      "name": "Helpdesk.Portal.BaseUrl",
+      "displayName": "Address the portal is served from",
+      "description": "For example https://support.example.com. The e-mail that asks a requester to rate a solved ticket links to the portal here; without it no such e-mail is sent and the portal still asks.",
+      "valueType": "string",
+      "scope": "tenant"
+    },
+    {
       "name": "Helpdesk.Mail.LoopLimit",
       "displayName": "Messages one address may send in an hour",
       "description": "After this many messages in an hour an address opens no tickets for an hour. The default is 20.",

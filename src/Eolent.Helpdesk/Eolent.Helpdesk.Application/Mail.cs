@@ -37,6 +37,9 @@ public static class HelpdeskSettings
     /// <summary>Whether a solved ticket asks its requester for a rating (PRD SA1); default on.</summary>
     public const string SatisfactionEnabled = "Helpdesk.Satisfaction.Enabled";
 
+    /// <summary>The address the portal is served from, for the link in the rating e-mail (PRD SA1), for example <c>https://support.example.com</c>; without it no rating e-mail is sent and the portal still asks.</summary>
+    public const string PortalBaseUrl = "Helpdesk.Portal.BaseUrl";
+
     /// <summary>The default of <see cref="CloseDays"/>.</summary>
     public const int DefaultCloseDays = 7;
 }

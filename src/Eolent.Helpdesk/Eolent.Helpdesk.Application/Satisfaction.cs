@@ -39,6 +39,7 @@ public interface ISatisfactionStore
 /// </summary>
 public sealed class SatisfactionService(
     ISatisfactionStore store,
+    MailOut mailOut,
     ISettings settings,
     ITenantContext tenantContext,
     ICallerAccessor callers,
@@ -71,6 +72,11 @@ public sealed class SatisfactionService(
         store.Add(rating);
         audit.RecordAction(Module, Entity, rating.Id.ToString(), "request");
         outbox.Publish(HelpdeskEvents.TicketRatingRequested, new TicketRatingEventData(ticket.Id, null), ticket.Id.ToString());
+        var baseUrl = await settings.GetAsync<string>(HelpdeskSettings.PortalBaseUrl, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
+        if (Uri.TryCreate(baseUrl?.Trim(), UriKind.Absolute, out var root) && root.Scheme is "https" or "http" && string.IsNullOrEmpty(root.Query) && string.IsNullOrEmpty(root.Fragment))
+        {
+            _ = await mailOut.SendRatingRequestAsync(ticket, root.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/helpdesk/portal", cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The rating row of a ticket (the request and what the requester answered), or a not found error.</summary>
