@@ -99,7 +99,7 @@ public sealed class MailOut(IMailStore mail, IRequesterDirectory directory, IMai
             return false;
         }
 
-        var body = $"Your request #{ticket.Number} was marked as solved. How did we do? Rate it in one click: {portalLink}";
+        var body = $"Your request #{ticket.Number} was marked as solved. How did we do? You can rate it here: {portalLink}";
         var queued = await sender.QueueAsync(new MailMessage("helpdesk-rating-" + ticket.Id.ToString("N"), [to], SubjectOf(ticket), body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
         if (queued == MailQueueResult.NotAvailable)
         {
