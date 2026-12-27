@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -133,5 +134,36 @@ public sealed class TriggerEngineTests
         // Switching it on again clears the reason.
         var on = await PatchAsync(ann, "/api/v1/helpdesk/triggers/" + broken.GetProperty("id").GetString(), "{\"enabled\":true}");
         Assert.Equal(JsonValueKind.Null, (await HelpdeskHost.ReadAsync(on)).GetProperty("disabledReason").ValueKind);
+    }
+
+    [Fact]
+    [Trait("requirement", "AS2")]
+    [Trait("requirement", "AS3")]
+    public async Task A_rule_gives_an_unassigned_ticket_to_the_next_available_member_by_turns()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var team = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Billing" }))).GetProperty("id").GetString();
+        foreach (var member in new[] { HelpdeskHost.Bob, HelpdeskHost.Carol, HelpdeskHost.Dora })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/teams/{team}/members", new { userId = member })).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(ann, $"/api/v1/helpdesk/teams/{team}/members/{HelpdeskHost.Dora}/actions/set-away", new { away = true })).StatusCode);
+        await TriggerAsync(ann, "{\"name\":\"Turns\",\"event\":\"created\",\"sortOrder\":1,\"actions\":[{\"type\":\"assignNext\",\"teamId\":\"" + team + "\"}]}");
+
+        var assignees = new List<string?>();
+        for (var i = 0; i < 4; i++)
+        {
+            var ticket = await TicketAsync(ann, "Question " + i);
+            assignees.Add((await GetAsync(ann, "/api/v1/helpdesk/tickets/" + ticket)).GetProperty("assigneeId").GetString());
+        }
+
+        // Dora is away: Bob and Carol take turns, and a person is never skipped or repeated before the other has had one.
+        Assert.Equal(2, assignees.Distinct().Count());
+        Assert.NotEqual(assignees[0], assignees[1]);
+        Assert.Equal(assignees[0], assignees[2]);
+        Assert.Equal(assignees[1], assignees[3]);
+        Assert.DoesNotContain(HelpdeskHost.Dora.ToString(), assignees);
     }
 }

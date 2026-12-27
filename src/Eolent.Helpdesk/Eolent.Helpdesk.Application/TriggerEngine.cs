@@ -73,6 +73,8 @@ public sealed class TriggerEngine(
     TicketService tickets,
     MessageService messages,
     BusinessHours businessHours,
+    ITeamStore teamStore,
+    ITeamAssignment assignment,
     ChangeOrigin origin,
     IAuditTrail audit,
     IIdGenerator ids,
@@ -246,6 +248,26 @@ public sealed class TriggerEngine(
                 break;
             case TriggerActionTypes.SetAssignee:
                 await PatchAsync(ticket, "assigneeId", action.UserId?.ToString(), cancellationToken).ConfigureAwait(false);
+                break;
+            case TriggerActionTypes.AssignNext:
+                if (action.TeamId is { } turnTeam && ticket.TeamId != turnTeam)
+                {
+                    await PatchAsync(ticket, "teamId", turnTeam.ToString(), cancellationToken).ConfigureAwait(false);
+                }
+
+                if (ticket.AssigneeId is null && ticket.TeamId is { } team)
+                {
+                    var available = (await teamStore.GetMembersAsync([team], cancellationToken).ConfigureAwait(false)).Where(static m => !m.Away).Select(static m => m.UserId).ToList();
+                    if (available.Count > 0 && await assignment.NextAsync(team, available, cancellationToken).ConfigureAwait(false) is { } next)
+                    {
+                        await PatchAsync(ticket, "assigneeId", next.ToString(), cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        audit.RecordAction(Module, Entity, trigger.Id.ToString(), "assign-next-nobody");
+                    }
+                }
+
                 break;
             case TriggerActionTypes.SetDue:
                 var now = time.GetUtcNow();

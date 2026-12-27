@@ -172,6 +172,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddEolentDataProtection(new EolentDataProtectionOptions { ApplicationName = "helpdesk-tests", KeysPath = _keys });
         builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.ITeamAssignment>(new Eolent.Helpdesk.Infrastructure.CrmTeamAssignment(new Eolent.Crm.Contracts.FakeCrmModuleClient("helpdesk")));
         builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IServiceLevel>(ServiceLevel);
         builder.Services.AddEolentListQueries();
