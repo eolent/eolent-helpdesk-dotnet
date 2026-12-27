@@ -313,7 +313,10 @@ public sealed class TriggerEngine(
                 }
                 else
                 {
-                    await messages.AddAutomaticReplyAsync(ticket, rendered.Body, cancellationToken).ConfigureAwait(false);
+                    if (await messages.AddAutomaticReplyAsync(ticket, rendered.Body, cancellationToken).ConfigureAwait(false) is null)
+                    {
+                        audit.RecordAction(Module, Entity, trigger.Id.ToString(), "skipped-" + action.Type);
+                    }
                 }
 
                 break;

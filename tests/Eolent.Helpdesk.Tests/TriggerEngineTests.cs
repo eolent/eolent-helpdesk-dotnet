@@ -185,4 +185,20 @@ public sealed class TriggerEngineTests
         Assert.StartsWith("Thanks, we got ticket", sent.GetProperty("body").GetString(), StringComparison.Ordinal);
         Assert.Equal("new", (await GetAsync(ann, "/api/v1/helpdesk/tickets/" + ticket)).GetProperty("status").GetString());
     }
+
+    [Fact]
+    [Trait("requirement", "SR1")]
+    public async Task A_template_that_comes_out_empty_skips_that_send_and_does_not_switch_the_rule_off()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var reply = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/saved-replies", new { name = "Thanks", crmTemplateId = Guid.NewGuid() }))).GetProperty("id").GetString();
+        host.Renderer.Text = "   ";
+        await TriggerAsync(ann, "{\"name\":\"Thank\",\"event\":\"created\",\"actions\":[{\"type\":\"sendSavedReply\",\"savedReplyId\":\"" + reply + "\"}]}");
+
+        var ticket = await TicketAsync(ann, "Spam");
+        Assert.Empty((await GetAsync(ann, $"/api/v1/helpdesk/tickets/{ticket}/messages")).GetProperty("items").EnumerateArray());
+        Assert.Empty(host.Mailed.Sent);
+        Assert.True((await GetAsync(ann, "/api/v1/helpdesk/triggers")).GetProperty("items")[0].GetProperty("enabled").GetBoolean());
+    }
 }
