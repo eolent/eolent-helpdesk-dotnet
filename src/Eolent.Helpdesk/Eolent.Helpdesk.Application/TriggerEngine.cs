@@ -258,7 +258,7 @@ public sealed class TriggerEngine(
                 if (ticket.AssigneeId is null && ticket.TeamId is { } team)
                 {
                     var available = (await teamStore.GetMembersAsync([team], cancellationToken).ConfigureAwait(false)).Where(static m => !m.Away).Select(static m => m.UserId).ToList();
-                    if (available.Count > 0 && await assignment.NextAsync(team, available, cancellationToken).ConfigureAwait(false) is { } next)
+                    if (available.Count > 0 && await assignment.NextAsync(team, available, cancellationToken).ConfigureAwait(false) is { } next && available.Contains(next))
                     {
                         await PatchAsync(ticket, "assigneeId", next.ToString(), cancellationToken).ConfigureAwait(false);
                     }
