@@ -167,4 +167,25 @@ public sealed class TeamTests
         Assert.Equal(JsonValueKind.Null, late.GetProperty("teamId").ValueKind);
         Assert.Equal("normal", late.GetProperty("priority").GetString());
     }
+
+    [Fact]
+    [Trait("requirement", "AS3")]
+    public async Task A_member_marks_themselves_away_and_back_and_a_stranger_to_the_team_cannot()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var dora = host.Client(HelpdeskHost.Dora);
+        var bob = host.Client(HelpdeskHost.Bob);
+        var id = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Billing" }))).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/teams/{id}/members", new { userId = HelpdeskHost.Dora })).StatusCode);
+
+        var away = await PostAsync(dora, $"/api/v1/helpdesk/teams/{id}/actions/set-my-away", new { away = true });
+        Assert.Equal(HttpStatusCode.OK, away.StatusCode);
+        Assert.True((await HelpdeskHost.ReadAsync(away)).GetProperty("away").GetBoolean());
+        Assert.False((await HelpdeskHost.ReadAsync(await PostAsync(dora, $"/api/v1/helpdesk/teams/{id}/actions/set-my-away", new { away = false }))).GetProperty("away").GetBoolean());
+
+        // Bob cannot update tickets and is not a member: refused, and Dora's switch is out of his reach.
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(bob, $"/api/v1/helpdesk/teams/{id}/actions/set-my-away", new { away = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(ann, $"/api/v1/helpdesk/teams/{id}/actions/set-my-away", new { away = true })).StatusCode);
+    }
 }

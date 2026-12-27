@@ -673,6 +673,11 @@ public static class HelpdeskEndpoints
             .EolentOperation(Module, "helpdeskTeamsSetAway", Tenancy.TenantScoped, "TeamMember", "Mark a member as away or back; assignment skips members who are away.")
             .Accepts<SetAwayBody>("application/json")
             .Produces<TeamMemberResponse>(StatusCodes.Status200OK);
+        endpoints.MapPost("/api/v1/helpdesk/teams/{teamId}/actions/set-my-away", (Func<string, HttpContext, TeamService, Task<IResult>>)SetOwnAwayAsync)
+            .RequirePermission("Helpdesk.Tickets.Update")
+            .EolentOperation(Module, "helpdeskTeamsSetMyAway", Tenancy.TenantScoped, "TeamMember", "Mark yourself as away or back in a team you belong to; assignment skips members who are away. Another person's switch is set by a team manager.")
+            .Accepts<SetAwayBody>("application/json")
+            .Produces<TeamMemberResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/helpdesk/blocked-senders", (Func<HttpContext, ChannelService, Task<IResult>>)ListBlockedAsync)
             .RequirePermission("Helpdesk.Tickets.Read")
             .EolentOperation(Module, "helpdeskBlockedSendersList", Tenancy.TenantScoped, "BlockedSender", "The senders from whom no ticket is opened.")
@@ -1202,6 +1207,14 @@ public static class HelpdeskEndpoints
         var body = await context.Request.ReadFromJsonAsync<SetAwayBody>(context.RequestAborted).ConfigureAwait(false)
             ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
         return Results.Ok(Show(await service.SetAwayAsync(team, ParseId(userId), body.Away, context.RequestAborted).ConfigureAwait(false)));
+    }
+
+    private static async Task<IResult> SetOwnAwayAsync(string teamId, HttpContext context, TeamService service)
+    {
+        var team = await service.GetRequiredAsync(ParseId(teamId), context.RequestAborted).ConfigureAwait(false);
+        var body = await context.Request.ReadFromJsonAsync<SetAwayBody>(context.RequestAborted).ConfigureAwait(false)
+            ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
+        return Results.Ok(Show(await service.SetOwnAwayAsync(team, body.Away, context.RequestAborted).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> ListBlockedAsync(HttpContext context, ChannelService service)

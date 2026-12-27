@@ -867,6 +867,15 @@
       "entity": "Team"
     },
     {
+      "operationId": "helpdeskTeamsSetMyAway",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/teams/{teamId}/actions/set-my-away",
+      "description": "Mark yourself as away or back in a team you belong to; assignment skips members who are away. Another person's switch is set by a team manager.",
+      "permission": "Helpdesk.Tickets.Update",
+      "tenancy": "tenantScoped",
+      "entity": "TeamMember"
+    },
+    {
       "operationId": "helpdeskTeamsAddMember",
       "method": "POST",
       "path": "/api/v1/helpdesk/teams/{teamId}/members",

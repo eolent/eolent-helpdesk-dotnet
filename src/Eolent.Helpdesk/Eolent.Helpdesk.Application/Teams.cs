@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Eolent.Helpdesk.Domain;
 using Eolent.Identity.Contracts;
 using Eolent.Kernel.Audit;
+using Eolent.Kernel.Authorization;
 using Eolent.Kernel.Errors;
 using Eolent.Kernel.Identifiers;
 using Eolent.Kernel.Persistence;
@@ -66,7 +67,7 @@ public interface ITeamStore
 }
 
 /// <summary>The team use cases (PRD TM1): a name, members who are active users, a default priority; a team in use is deactivated, never deleted.</summary>
-public sealed class TeamService(ITeamStore store, BusinessHours businessHours, IPrincipalDirectory directory, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
+public sealed class TeamService(ITeamStore store, BusinessHours businessHours, IPrincipalDirectory directory, ICallerAccessor callers, IUnitOfWork unit, IAuditTrail audit, IIdGenerator ids, TimeProvider time)
 {
     private const string Module = "helpdesk";
     private const string Entity = "Team";
@@ -205,6 +206,14 @@ public sealed class TeamService(ITeamStore store, BusinessHours businessHours, I
         audit.RecordAction(Module, nameof(TeamMember), member.Id.ToString(), "update");
         await unit.CommitAsync(cancellationToken).ConfigureAwait(false);
         return member;
+    }
+
+    /// <summary>Marks the caller as away or back in <paramref name="team"/> (PRD AS3: a member is available unless they marked themselves away) and commits; a caller who is not a member of the team gets a not found error.</summary>
+    public async Task<TeamMember> SetOwnAwayAsync(Team team, bool away, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        var caller = callers.Current;
+        return caller is { Kind: PrincipalKind.User } ? await SetAwayAsync(team, caller.Id, away, cancellationToken).ConfigureAwait(false) : throw EolentException.NotFound();
     }
 
     /// <summary>The active team with this id, or a validation error on <paramref name="path"/>.</summary>
