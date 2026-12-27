@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Crm.Contracts;
 using Eolent.Helpdesk.Domain;
 using Eolent.Helpdesk.Infrastructure;
+using Eolent.Kernel.Errors;
 
 namespace Eolent.Helpdesk.Tests;
 
@@ -58,5 +61,31 @@ public sealed class CrmAdapterTests
         Assert.Null(await timeline.LogAsync(lead, note, default));
         Assert.Null(await timeline.LogAsync(user, answer, default));
         Assert.Empty(crm.TimelineOf(contact));
+    }
+
+    [Fact]
+    [Trait("requirement", "M4")]
+    public async Task A_refusal_of_the_crm_does_not_fail_the_answer()
+    {
+        var timeline = new CrmMessageTimeline(new Refusing());
+        var ticket = new Ticket { Id = Guid.NewGuid(), Number = 3, RequesterKind = RequesterKinds.Lead, RequesterId = Guid.NewGuid() };
+        var message = new TicketMessage { Id = Guid.NewGuid(), Visibility = MessageVisibilities.Public, SentAt = DateTimeOffset.UtcNow };
+        Assert.Null(await timeline.LogAsync(ticket, message, default));
+    }
+
+    private sealed class Refusing : ICrmModuleClient
+    {
+        public string ModuleName => "helpdesk";
+
+        public Task<Guid?> NextAssigneeAsync(string pool, IReadOnlyCollection<Guid> candidates, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<CrmRenderedTemplate> RenderTemplateAsync(Guid templateId, CrmRecordRef recipient, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<CrmRecordRef> FindOrCreateContactByEmailAsync(string email, string? displayName, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<CrmRecordRef> ResolveContactAsync(CrmRecordRef contact, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Guid> AppendTimelineEntryAsync(CrmRecordRef contact, CrmTimelineAppend entry, CancellationToken cancellationToken)
+            => throw new EolentException("Crm.Test.Refused", 422);
     }
 }

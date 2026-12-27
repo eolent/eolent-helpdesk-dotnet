@@ -11,6 +11,7 @@ namespace Eolent.Helpdesk.Infrastructure;
 /// <summary>
 /// The requester directory over the CRM (PRD CH2, K1): finds or creates the contact of an address through <see cref="ICrmModuleClient"/> and returns the lead or person as the requester of a ticket.
 /// An erased contact, or an address kept only as a hash of one, is not a requester: the mail is dropped (null) so that the delivery does not fail and repeat for ever.
+/// The CRM client joins the caller's unit of work (ADR 0009: modules of one application share it), so a rollback takes a created lead with it; any other refusal of the CRM fails the delivery, which the provider repeats.
 /// The CRM contracts give no address of a contact, so <see cref="AddressOfAsync"/> says nothing and the module falls back to the address the ticket was opened from.
 /// </summary>
 public sealed class CrmRequesterDirectory(ICrmModuleClient crm) : IRequesterDirectory
@@ -36,7 +37,7 @@ public sealed class CrmRequesterDirectory(ICrmModuleClient crm) : IRequesterDire
 
 /// <summary>
 /// Puts a public message on the CRM timeline of the requester (PRD M4, K1) as an entry of this module: one entry per message (the message id is the event id, so a repeat writes nothing), a title with the
-/// ticket number and the direction and never the subject or the text, and a link to the ticket. A requester who is a user, or a contact the CRM has erased, gets nothing.
+/// ticket number and the direction and never the subject or the text, and a link to the ticket. A requester who is a user, or a contact the CRM refuses, gets nothing; the entry is written in the caller's unit of work, so a rollback takes it too.
 /// </summary>
 public sealed class CrmMessageTimeline(ICrmModuleClient crm) : IMessageTimeline
 {
@@ -59,8 +60,9 @@ public sealed class CrmMessageTimeline(ICrmModuleClient crm) : IMessageTimeline
                 new CrmTimelineAppend(ticket.Id.ToString("D"), message.Id.ToString("D"), kind, title, $"/helpdesk/{ticket.Id:D}", message.SentAt),
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (EolentException exception) when (exception.Code == CrmErrors.ContactErased)
+        catch (EolentException)
         {
+            // The timeline is a side record: a refusal of the CRM (an erased contact, a limit) never fails the answer or the mail. A failure of the database is not an EolentException and still fails the change.
             return null;
         }
     }
