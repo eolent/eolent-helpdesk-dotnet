@@ -23,6 +23,7 @@
     <PackageVersion Include="Eolent.Identity.Contracts" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Files.Contracts" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Files" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Crm.Contracts" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Jobs" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Mail" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Settings" Version="$(EolentKernelVersion)" />

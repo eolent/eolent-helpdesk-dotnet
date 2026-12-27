@@ -4,6 +4,8 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+- **HD2z: the CRM adapters** (plan step HD2, PRD CH2, M4, K1). The module now compiles against the released `Eolent.Crm.Contracts` (same version as the kernel). When the CRM is installed (an `ICrm` is registered), `IRequesterDirectory` finds or creates the contact of a sender's address through `ICrmModuleClient.FindOrCreateContactByEmailAsync` (a lead or a Parties person; mail that would open a ticket is no longer dropped), and `IMessageTimeline` writes a public message of a ticket as one timeline entry of the requester (`AppendTimelineEntryAsync`; the message id is the event id, so a repeat writes nothing; the line says the ticket number and the direction, never the subject or the text; the link is `/helpdesk/<ticket id>`). An erased contact is refused by the CRM and the mail is dropped / nothing is logged. A note and a requester who is a user are never logged. Without the CRM the defaults of before stay. The CRM contracts give no address of a contact, so answers still go to the address the ticket was opened from. Not here: assignment (`NextAssigneeAsync`), saved-reply rendering (`RenderTemplateAsync`), the `sendSavedReply` and `notify` trigger actions, the rating e-mail and D2.
+
 ## 0.2.0-alpha.17
 
 **Upgrade from `0.2.0-alpha.14`** (the last release of this module; there were none at alpha.15 and alpha.16): this version needs the kernel `0.2.0-alpha.17` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`) and `Eolent.Helpdesk` in `Directory.Packages.props`, then restore. Everything listed below under the former "Unreleased" heading is new since `0.2.0-alpha.14`.
