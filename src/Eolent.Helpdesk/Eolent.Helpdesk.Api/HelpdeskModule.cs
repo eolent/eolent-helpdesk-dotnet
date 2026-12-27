@@ -74,6 +74,7 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<ErasureService>();
         services.TryAddScoped<InboundMailHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Mail.IInboundMailHandler, InboundMailHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Outbox.IEventSubscriber, RequesterErasedSubscriber>());
 
         // The CRM adapter that finds or creates the requester of a mail replaces this one when the CRM is installed (PRD CH2).
         services.TryAddScoped<IRequesterDirectory>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmRequesterDirectory(crm.ForModule(CrmModuleName)) : new NoRequesterDirectory());

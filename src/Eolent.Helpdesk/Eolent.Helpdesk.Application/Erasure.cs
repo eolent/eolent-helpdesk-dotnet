@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Files.Contracts;
 using Eolent.Helpdesk.Domain;
 using Eolent.Kernel.Audit;
 using Eolent.Kernel.Errors;
+using Eolent.Kernel.Events;
 using Eolent.Kernel.Outbox;
 using Eolent.Kernel.Persistence;
 
@@ -30,6 +32,9 @@ public interface IErasureStore
 
     /// <summary>Removes a participant row.</summary>
     void Remove(MessageParticipant participant);
+
+    /// <summary>Up to <paramref name="limit"/> tracked tickets of a requester that are not erased yet, every status and spam included, in id order after <paramref name="after"/>.</summary>
+    Task<IReadOnlyList<Ticket>> FindOfRequesterAsync(string requesterKind, Guid requesterId, Guid? after, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -101,3 +106,50 @@ public sealed class ErasureService(IErasureStore store, ISatisfactionStore ratin
         }
     }
 }
+
+/// <summary>
+/// Reacts to the erasure of a requester (PRD D2): <c>crm.lead.erased</c> (a lead) and <c>parties.person.erased</c> (a person) erase every ticket of that requester as in D1, one ticket per unit of work and commit. Delivery
+/// is at least once and an erased ticket is not found again, so a repeat changes nothing. <c>parties.company.erased</c> needs no action: a ticket has a person, a lead or a user as its requester, never a company, so
+/// a company's tickets are erased with their requesters.
+/// </summary>
+public sealed class RequesterErasedSubscriber(IErasureStore store, ErasureService erasure) : IEventSubscriber
+{
+    /// <summary>The event of the CRM that says a lead was erased.</summary>
+    public const string LeadErased = "crm.lead.erased";
+
+    /// <summary>The event of Parties that says a person was erased.</summary>
+    public const string PersonErased = "parties.person.erased";
+
+    private const int Batch = 50;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> EventTypes { get; } = [LeadErased, PersonErased];
+
+    /// <inheritdoc />
+    public async Task HandleAsync(EventEnvelope envelope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        var data = envelope.Data.Deserialize<RequesterErasedEventData>(JsonSerializerOptions.Web) ?? throw new InvalidOperationException("The erased event has no data.");
+        var kind = envelope.Type == LeadErased ? RequesterKinds.Lead : RequesterKinds.Person;
+        Guid? after = null;
+        while (true)
+        {
+            var batch = await store.FindOfRequesterAsync(kind, data.Id, after, Batch, cancellationToken).ConfigureAwait(false);
+            foreach (var ticket in batch)
+            {
+                await erasure.EraseAsync(ticket, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (batch.Count < Batch)
+            {
+                return;
+            }
+
+            after = batch[^1].Id;
+        }
+    }
+}
+
+/// <summary>The data of the erased events of the CRM and Parties: the identifier only.</summary>
+/// <param name="Id">The erased lead or person.</param>
+public sealed record RequesterErasedEventData(Guid Id);
