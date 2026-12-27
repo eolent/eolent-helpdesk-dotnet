@@ -75,7 +75,7 @@ public sealed class SatisfactionService(
         var baseUrl = await settings.GetAsync<string>(HelpdeskSettings.PortalBaseUrl, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
         if (Uri.TryCreate(baseUrl?.Trim(), UriKind.Absolute, out var root) && root.Scheme is "https" or "http" && string.IsNullOrEmpty(root.Query) && string.IsNullOrEmpty(root.Fragment))
         {
-            _ = await mailOut.SendRatingRequestAsync(ticket, root.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/helpdesk/portal", cancellationToken).ConfigureAwait(false);
+            _ = await mailOut.SendRatingRequestAsync(ticket, root.GetLeftPart(UriPartial.Path).TrimEnd('/') + HelpdeskSettings.PortalPagePath, cancellationToken).ConfigureAwait(false);
         }
     }
 

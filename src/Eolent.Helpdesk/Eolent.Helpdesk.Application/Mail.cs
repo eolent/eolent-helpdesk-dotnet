@@ -40,6 +40,9 @@ public static class HelpdeskSettings
     /// <summary>The address the portal is served from, for the link in the rating e-mail (PRD SA1), for example <c>https://support.example.com</c>; without it no rating e-mail is sent and the portal still asks.</summary>
     public const string PortalBaseUrl = "Helpdesk.Portal.BaseUrl";
 
+    /// <summary>The path of the portal page in the React implementation (<c>helpdesk.portal</c> of <c>@eolent/helpdesk</c>), added to <see cref="PortalBaseUrl"/> in the rating e-mail; the API is under <c>/api/v1/helpdesk/portal</c>.</summary>
+    public const string PortalPagePath = "/helpdesk/portal";
+
     /// <summary>The default of <see cref="CloseDays"/>.</summary>
     public const int DefaultCloseDays = 7;
 }
