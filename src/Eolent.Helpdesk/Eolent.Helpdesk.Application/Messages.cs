@@ -235,7 +235,7 @@ public sealed class MessageService(
     }
 
     /// <summary>
-    /// Adds a public answer written by a trigger (PRD TR1, SR2) in the caller's unit of work, without committing: the author is the system, the answer is mailed like an agent's (never for a note, never to the
+    /// Adds a public answer written by a trigger (PRD TR1, SR1) in the caller's unit of work, without committing: the author is the system, the answer is mailed like an agent's (never for a note, never to the
     /// tenant's own desk) and put on the CRM timeline. The status is left alone and the answer does not count as the first response by a person.
     /// </summary>
     public async Task<TicketMessage> AddAutomaticReplyAsync(Ticket ticket, string text, CancellationToken cancellationToken)

@@ -78,7 +78,7 @@ public sealed class CrmTeamAssignment(ICrmModuleClient crm) : ITeamAssignment
 }
 
 /// <summary>
-/// Fills a saved reply's CRM template (PRD SR2) for a lead or person requester through <see cref="ICrmModuleClient.RenderTemplateAsync"/>. The fields offered so far are <c>helpdesk.ticketNumber</c> and
+/// Fills a saved reply's CRM template (PRD SR1) for a lead or person requester through <see cref="ICrmModuleClient.RenderTemplateAsync"/>. The fields offered so far are <c>helpdesk.ticketNumber</c> and
 /// <c>helpdesk.ticketSubject</c>. A requester who is a user has no CRM template language, so nothing is rendered. A refusal of the CRM (a missing field, a missing permission) is not caught: the rule that asked
 /// is switched off with the code as its reason, so that an administrator sees it.
 /// </summary>

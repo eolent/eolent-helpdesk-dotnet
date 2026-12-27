@@ -90,7 +90,7 @@ public sealed class CrmAdapterTests
     }
 
     [Fact]
-    [Trait("requirement", "SR2")]
+    [Trait("requirement", "SR1")]
     public async Task The_renderer_fills_the_template_with_the_ticket_fields_and_renders_nothing_for_a_user()
     {
         var crm = new FakeCrmModuleClient("helpdesk");

@@ -168,7 +168,7 @@ public sealed class TriggerEngineTests
     }
 
     [Fact]
-    [Trait("requirement", "SR2")]
+    [Trait("requirement", "SR1")]
     [Trait("requirement", "TR1")]
     public async Task A_rule_sends_a_saved_reply_as_a_public_answer_from_the_system_and_leaves_the_status_alone()
     {

@@ -10,7 +10,7 @@ namespace Eolent.Helpdesk.Application;
 public sealed record RenderedReply(string Body);
 
 /// <summary>
-/// Fills a saved reply's CRM template for the requester of a ticket (PRD SR2). The CRM adapter replaces the default when the CRM is installed. The fields the module offers are named
+/// Fills a saved reply's CRM template for the requester of a ticket (PRD SR1). The CRM adapter replaces the default when the CRM is installed. The fields the module offers are named
 /// <c>helpdesk.ticketNumber</c> and <c>helpdesk.ticketSubject</c>.
 /// </summary>
 public interface ISavedReplyRenderer
