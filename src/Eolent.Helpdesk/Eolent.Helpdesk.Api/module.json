@@ -278,6 +278,16 @@
   ],
   "events": [
     {
+      "name": "crm.lead.erased",
+      "direction": "subscribes",
+      "description": "Consumed by this module, which erases every ticket of the lead as on a data-protection request."
+    },
+    {
+      "name": "parties.person.erased",
+      "direction": "subscribes",
+      "description": "Consumed by this module, which erases every ticket of the person as on a data-protection request."
+    },
+    {
       "name": "helpdesk.ticket.created",
       "direction": "publishes",
       "entity": "Ticket",

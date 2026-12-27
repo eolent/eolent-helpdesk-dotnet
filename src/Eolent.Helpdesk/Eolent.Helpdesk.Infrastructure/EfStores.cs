@@ -428,6 +428,13 @@ public sealed class EfErasureStore(EolentDbContext context) : IErasureStore
         => await context.Set<MessageParticipant>().Where(p => messageIds.Contains(p.MessageId)).ToListAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Ticket>> FindOfRequesterAsync(string requesterKind, Guid requesterId, int limit, CancellationToken cancellationToken)
+    {
+        var tickets = context.Set<Ticket>().Where(t => t.RequesterKind == requesterKind && t.RequesterId == requesterId && t.ErasedAt == null);
+        return await tickets.OrderBy(static t => t.Id).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TimeEntry>> GetTimeEntriesAsync(Guid ticketId, CancellationToken cancellationToken)
         => await context.Set<TimeEntry>().Where(e => e.TicketId == ticketId).ToListAsync(cancellationToken).ConfigureAwait(false);
 

@@ -115,4 +115,71 @@ public sealed class ErasureTests
         Assert.Contains(id, Assert.Single(events).Json, StringComparison.Ordinal);
         Assert.DoesNotContain(await host.OutboxAsync(), static e => e.Json.Contains("Secret subject", StringComparison.Ordinal) || e.Json.Contains(Requester, StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    [Trait("requirement", "D2")]
+    public async Task The_erasure_of_a_person_or_a_lead_erases_all_their_tickets_and_only_theirs_and_a_repeat_changes_nothing()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var person = Guid.NewGuid();
+        var lead = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var ids = new System.Collections.Generic.List<string>();
+        foreach (var (kind, who) in new[] { ("person", person), ("person", person), ("lead", lead), ("person", other) })
+        {
+            var created = await PostAsync(host, "/api/v1/helpdesk/tickets", new { requesterKind = kind, requesterId = who, subject = "Secret " + ids.Count });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            ids.Add((await HelpdeskHost.ReadAsync(created)).GetProperty("id").GetString()!);
+        }
+
+        foreach (var (type, who) in new[] { ("parties.person.erased", person), ("crm.lead.erased", lead), ("parties.person.erased", person) })
+        {
+            await host.InScopeAsync(async sp =>
+            {
+                var envelope = new Eolent.Kernel.Events.EventEnvelope { Id = Guid.NewGuid(), Source = "urn:eolent:module:test", Type = type, Time = DateTimeOffset.UtcNow, Data = JsonSerializer.SerializeToElement(new { id = who }), ActorType = Eolent.Kernel.Events.ActorType.System, TraceParent = "00-00000000000000000000000000000001-0000000000000001-00", TenantId = Eolent.Kernel.Testing.ConformanceFixture.TenantA };
+                await sp.GetServices<Eolent.Kernel.Outbox.IEventSubscriber>().Single(x => x.EventTypes.Contains(type)).HandleAsync(envelope, CancellationToken.None);
+                return 0;
+            });
+        }
+
+        var subjects = new System.Collections.Generic.List<string?>();
+        foreach (var id in ids)
+        {
+            subjects.Add((await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("subject").GetString());
+        }
+
+        Assert.Equal([ErasureService.Placeholder, ErasureService.Placeholder, ErasureService.Placeholder, "Secret 3"], subjects);
+    }
+
+    [Fact]
+    [Trait("requirement", "D2")]
+    public async Task More_tickets_than_one_batch_are_all_erased_and_another_requesters_ticket_is_not()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var person = Guid.NewGuid();
+        var ids = new System.Collections.Generic.List<string>();
+        for (var i = 0; i < 51; i++)
+        {
+            var created = await PostAsync(host, "/api/v1/helpdesk/tickets", new { requesterKind = "person", requesterId = person, subject = "Secret " + i });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            ids.Add((await HelpdeskHost.ReadAsync(created)).GetProperty("id").GetString()!);
+        }
+
+        var spared = (await HelpdeskHost.ReadAsync(await PostAsync(host, "/api/v1/helpdesk/tickets", new { requesterKind = "person", requesterId = Guid.NewGuid(), subject = "Keep" }))).GetProperty("id").GetString()!;
+        await host.InScopeAsync(async sp =>
+        {
+            var envelope = new Eolent.Kernel.Events.EventEnvelope { Id = Guid.NewGuid(), Source = "urn:eolent:module:test", Type = "parties.person.erased", Time = DateTimeOffset.UtcNow, Data = JsonSerializer.SerializeToElement(new { id = person }), ActorType = Eolent.Kernel.Events.ActorType.System, TraceParent = "00-00000000000000000000000000000001-0000000000000001-00", TenantId = Eolent.Kernel.Testing.ConformanceFixture.TenantA };
+            await sp.GetServices<Eolent.Kernel.Outbox.IEventSubscriber>().Single(x => x.EventTypes.Contains("parties.person.erased")).HandleAsync(envelope, CancellationToken.None);
+            return 0;
+        });
+
+        foreach (var id in ids)
+        {
+            Assert.Equal(ErasureService.Placeholder, (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + id))).GetProperty("subject").GetString());
+        }
+
+        Assert.Equal("Keep", (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/tickets/" + spared))).GetProperty("subject").GetString());
+    }
 }
