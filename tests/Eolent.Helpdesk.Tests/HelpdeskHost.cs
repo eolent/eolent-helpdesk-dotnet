@@ -173,6 +173,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<IIncomingWebhookRegistrations>(new Registrations());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IRequesterDirectory>(new Requesters());
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.ITeamAssignment>(new Eolent.Helpdesk.Infrastructure.CrmTeamAssignment(new Eolent.Crm.Contracts.FakeCrmModuleClient("helpdesk")));
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.ISavedReplyRenderer>(new StubRenderer());
         builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IServiceLevel>(ServiceLevel);
         builder.Services.AddEolentListQueries();
@@ -270,4 +271,11 @@ public sealed class HelpdeskHost : IAsyncDisposable
             System.IO.Directory.Delete(_files, recursive: true);
         }
     }
+}
+
+/// <summary>Fills any template with a fixed text that names the ticket's number, so a test can see what a rule sent.</summary>
+internal sealed class StubRenderer : Eolent.Helpdesk.Application.ISavedReplyRenderer
+{
+    public Task<Eolent.Helpdesk.Application.RenderedReply?> RenderAsync(Guid templateId, Eolent.Helpdesk.Domain.Ticket ticket, CancellationToken cancellationToken)
+        => Task.FromResult<Eolent.Helpdesk.Application.RenderedReply?>(new Eolent.Helpdesk.Application.RenderedReply("Thanks, we got ticket " + ticket.Number));
 }

@@ -81,6 +81,9 @@ public sealed class HelpdeskModule : EolentModule
         // The CRM adapter that chooses the next member of a team by turns replaces this one when the CRM is installed (PRD AS3).
         services.TryAddScoped<ITeamAssignment>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmTeamAssignment(crm.ForModule(CrmModuleName)) : new NoTeamAssignment());
 
+        // The CRM adapter that fills a saved reply's template replaces this one when the CRM is installed (PRD SR2).
+        services.TryAddScoped<ISavedReplyRenderer>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmSavedReplyRenderer(crm.ForModule(CrmModuleName)) : new NoSavedReplyRenderer());
+
         // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
         services.TryAddScoped<IMessageTimeline>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmMessageTimeline(crm.ForModule(CrmModuleName)) : new NoMessageTimeline());
 

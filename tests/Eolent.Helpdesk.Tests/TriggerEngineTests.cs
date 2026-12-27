@@ -166,4 +166,23 @@ public sealed class TriggerEngineTests
         Assert.Equal(assignees[1], assignees[3]);
         Assert.DoesNotContain(HelpdeskHost.Dora.ToString(), assignees);
     }
+
+    [Fact]
+    [Trait("requirement", "SR2")]
+    [Trait("requirement", "TR1")]
+    public async Task A_rule_sends_a_saved_reply_as_a_public_answer_from_the_system_and_leaves_the_status_alone()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var reply = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/saved-replies", new { name = "Thanks", crmTemplateId = Guid.NewGuid() }))).GetProperty("id").GetString();
+        await TriggerAsync(ann, "{\"name\":\"Thank\",\"event\":\"created\",\"actions\":[{\"type\":\"sendSavedReply\",\"savedReplyId\":\"" + reply + "\"}]}");
+
+        var ticket = await TicketAsync(ann, "Printer jam");
+        var messages = (await GetAsync(ann, $"/api/v1/helpdesk/tickets/{ticket}/messages")).GetProperty("items");
+        var sent = Assert.Single(messages.EnumerateArray());
+        Assert.Equal("public", sent.GetProperty("visibility").GetString());
+        Assert.Equal("system", sent.GetProperty("authorKind").GetString());
+        Assert.StartsWith("Thanks, we got ticket", sent.GetProperty("body").GetString(), StringComparison.Ordinal);
+        Assert.Equal("new", (await GetAsync(ann, "/api/v1/helpdesk/tickets/" + ticket)).GetProperty("status").GetString());
+    }
 }

@@ -234,6 +234,21 @@ public sealed class MessageService(
         return message;
     }
 
+    /// <summary>
+    /// Adds a public answer written by a trigger (PRD TR1, SR2) in the caller's unit of work, without committing: the author is the system, the answer is mailed like an agent's (never for a note, never to the
+    /// tenant's own desk) and put on the CRM timeline. The status is left alone and the answer does not count as the first response by a person.
+    /// </summary>
+    public async Task<TicketMessage> AddAutomaticReplyAsync(Ticket ticket, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        var body = CheckBody(text);
+        var message = await NewMessageAsync(ticket, MessageVisibilities.Public, body, cancellationToken, automatic: true).ConfigureAwait(false);
+        _ = await mailOut.SendAsync(ticket, message, body, [], cancellationToken).ConfigureAwait(false);
+        message.CrmActivityId = await timeline.LogAsync(ticket, message, cancellationToken).ConfigureAwait(false);
+        outbox.Publish(HelpdeskEvents.TicketReplied, new TicketRepliedEventData(ticket.Id, message.Id, message.Direction, message.AuthorKind), ticket.Id.ToString());
+        return message;
+    }
+
     /// <summary>Adds an internal note (PRD M1) and commits. A note is not sent, not shown to the requester, not logged on the CRM timeline and does not change the status.</summary>
     public async Task<TicketMessage> NoteAsync(Ticket ticket, AddNote request, CancellationToken cancellationToken)
     {

@@ -76,3 +76,29 @@ public sealed class CrmTeamAssignment(ICrmModuleClient crm) : ITeamAssignment
     public Task<Guid?> NextAsync(Guid teamId, IReadOnlyCollection<Guid> candidates, CancellationToken cancellationToken)
         => crm.NextAssigneeAsync("team:" + teamId.ToString("D"), candidates, cancellationToken);
 }
+
+/// <summary>
+/// Fills a saved reply's CRM template (PRD SR2) for a lead or person requester through <see cref="ICrmModuleClient.RenderTemplateAsync"/>. The fields offered so far are <c>helpdesk.ticketNumber</c> and
+/// <c>helpdesk.ticketSubject</c>. A requester who is a user has no CRM template language, so nothing is rendered. A refusal of the CRM (a missing field, a missing permission) is not caught: the rule that asked
+/// is switched off with the code as its reason, so that an administrator sees it.
+/// </summary>
+public sealed class CrmSavedReplyRenderer(ICrmModuleClient crm) : ISavedReplyRenderer
+{
+    /// <inheritdoc />
+    public async Task<RenderedReply?> RenderAsync(Guid templateId, Ticket ticket, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (ticket.RequesterKind is not (RequesterKinds.Lead or RequesterKinds.Person))
+        {
+            return null;
+        }
+
+        var fields = new Dictionary<string, string>
+        {
+            ["helpdesk.ticketNumber"] = ticket.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["helpdesk.ticketSubject"] = ticket.Subject,
+        };
+        var rendered = await crm.RenderTemplateAsync(templateId, new CrmRecordRef(ticket.RequesterKind, ticket.RequesterId), fields, cancellationToken).ConfigureAwait(false);
+        return new RenderedReply(rendered.Body);
+    }
+}
