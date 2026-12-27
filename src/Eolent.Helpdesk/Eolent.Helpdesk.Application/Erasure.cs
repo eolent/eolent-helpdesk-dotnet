@@ -33,8 +33,8 @@ public interface IErasureStore
     /// <summary>Removes a participant row.</summary>
     void Remove(MessageParticipant participant);
 
-    /// <summary>Up to <paramref name="limit"/> tracked tickets of a requester that are not erased yet, every status and spam included, in id order after <paramref name="after"/>.</summary>
-    Task<IReadOnlyList<Ticket>> FindOfRequesterAsync(string requesterKind, Guid requesterId, Guid? after, int limit, CancellationToken cancellationToken);
+    /// <summary>Up to <paramref name="limit"/> tracked tickets of a requester that are not erased yet, every status and spam included. An erased ticket is not returned again, so asking again gives the next ones.</summary>
+    Task<IReadOnlyList<Ticket>> FindOfRequesterAsync(string requesterKind, Guid requesterId, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -131,10 +131,10 @@ public sealed class RequesterErasedSubscriber(IErasureStore store, ErasureServic
         ArgumentNullException.ThrowIfNull(envelope);
         var data = envelope.Data.Deserialize<RequesterErasedEventData>(JsonSerializerOptions.Web) ?? throw new InvalidOperationException("The erased event has no data.");
         var kind = envelope.Type == LeadErased ? RequesterKinds.Lead : RequesterKinds.Person;
-        Guid? after = null;
         while (true)
         {
-            var batch = await store.FindOfRequesterAsync(kind, data.Id, after, Batch, cancellationToken).ConfigureAwait(false);
+            // Each ticket is committed as erased and so leaves the query: asking again for the first batch gives the next ones, and no cursor can skip one.
+            var batch = await store.FindOfRequesterAsync(kind, data.Id, Batch, cancellationToken).ConfigureAwait(false);
             foreach (var ticket in batch)
             {
                 await erasure.EraseAsync(ticket, cancellationToken).ConfigureAwait(false);
@@ -144,8 +144,6 @@ public sealed class RequesterErasedSubscriber(IErasureStore store, ErasureServic
             {
                 return;
             }
-
-            after = batch[^1].Id;
         }
     }
 }
