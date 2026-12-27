@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Crm.Contracts;
@@ -66,4 +67,12 @@ public sealed class CrmMessageTimeline(ICrmModuleClient crm) : IMessageTimeline
             return null;
         }
     }
+}
+
+/// <summary>The next member of a team by turns (PRD AS3): the CRM keeps the order in the pool <c>helpdesk:team:&lt;teamId&gt;</c> and records the turn in the caller's unit of work.</summary>
+public sealed class CrmTeamAssignment(ICrmModuleClient crm) : ITeamAssignment
+{
+    /// <inheritdoc />
+    public Task<Guid?> NextAsync(Guid teamId, IReadOnlyCollection<Guid> candidates, CancellationToken cancellationToken)
+        => crm.NextAssigneeAsync("team:" + teamId.ToString("D"), candidates, cancellationToken);
 }

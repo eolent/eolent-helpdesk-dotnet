@@ -78,6 +78,9 @@ public sealed class HelpdeskModule : EolentModule
         // The CRM adapter that finds or creates the requester of a mail replaces this one when the CRM is installed (PRD CH2).
         services.TryAddScoped<IRequesterDirectory>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmRequesterDirectory(crm.ForModule(CrmModuleName)) : new NoRequesterDirectory());
 
+        // The CRM adapter that chooses the next member of a team by turns replaces this one when the CRM is installed (PRD AS3).
+        services.TryAddScoped<ITeamAssignment>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmTeamAssignment(crm.ForModule(CrmModuleName)) : new NoTeamAssignment());
+
         // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
         services.TryAddScoped<IMessageTimeline>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmMessageTimeline(crm.ForModule(CrmModuleName)) : new NoMessageTimeline());
 

@@ -85,6 +85,9 @@ public static class TriggerActionTypes
     /// <summary>Set the assignee (<c>userId</c>); without one it is cleared.</summary>
     public const string SetAssignee = "setAssignee";
 
+    /// <summary>Give an unassigned ticket the next available member of its team by turns, as the CRM keeps the order (PRD AS3); <c>teamId</c>, when given, sets the team first. Nothing happens when the ticket has an assignee or no team.</summary>
+    public const string AssignNext = "assignNext";
+
     /// <summary>Set a due time (<c>due</c>: firstResponse or resolution; <c>businessHours</c> from now in the team's calendar).</summary>
     public const string SetDue = "setDue";
 
@@ -104,7 +107,7 @@ public static class TriggerActionTypes
     public const string Notify = "notify";
 
     /// <summary>All of them.</summary>
-    public static readonly string[] All = [SetStatus, SetPriority, SetCategory, SetTeam, SetAssignee, SetDue, AddTag, RemoveTag, AddNote, SendSavedReply, Notify];
+    public static readonly string[] All = [SetStatus, SetPriority, SetCategory, SetTeam, SetAssignee, AssignNext, SetDue, AddTag, RemoveTag, AddNote, SendSavedReply, Notify];
 }
 
 /// <summary>One action of a trigger; which properties are used depends on <paramref name="Type"/> (see <see cref="TriggerActionTypes"/>).</summary>
@@ -457,6 +460,13 @@ public sealed class TriggerService(ITriggerStore store, ITeamStore teams, ISaved
                 }
 
                 return new TriggerAction(type, UserId: action.UserId);
+            case TriggerActionTypes.AssignNext:
+                if (action.TeamId is { } turnTeam)
+                {
+                    await RequireTeamAsync(turnTeam, "actions.teamId", true, cancellationToken).ConfigureAwait(false);
+                }
+
+                return new TriggerAction(type, TeamId: action.TeamId);
             case TriggerActionTypes.SetDue:
                 return action.BusinessHours is >= 1 and <= 10_000
                     ? new TriggerAction(type, Due: Pick([action.Due ?? string.Empty], "actions.due", ["firstResponse", "resolution"])[0], BusinessHours: action.BusinessHours)
