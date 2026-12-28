@@ -50,6 +50,9 @@ public sealed class MessageTests
 
         var seen = (await TicketAsync(ann, id)).GetProperty("lastMessageAt").GetDateTimeOffset();
         Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "My answer", seenUntil = seen })).Response.StatusCode);
+        var cut = (await TicketAsync(ann, id)).GetProperty("lastMessageAt").GetDateTimeOffset();
+        var millisecond = DateTimeOffset.FromUnixTimeMilliseconds(cut.ToUnixTimeMilliseconds());
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "A browser's time", seenUntil = millisecond })).Response.StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "Without the check" })).Response.StatusCode);
     }
 
