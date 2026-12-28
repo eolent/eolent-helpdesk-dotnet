@@ -4,6 +4,12 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.18
+
+**Upgrade from `0.2.0-alpha.17`:** this version needs the kernel and the CRM `0.2.0-alpha.18` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`), `Eolent.Crm` and `Eolent.Helpdesk` to `0.2.0-alpha.18` in `Directory.Packages.props`, and update the OpenAPI description if you generate clients from it.
+
+- Raised to the kernel `0.2.0-alpha.18`; released with every kernel release at the kernel's version (hub ADR 0024).
+
 - **The rating e-mail in twelve languages** (the languages plan, step L6). The request to rate a solved ticket is written in the language of the new tenant setting **`Helpdesk.Mail.Language`** (default `en`; one of `en`, `cs`, `de`, `es`, `fr`, `it`, `pt-BR`, `pl`, `nl`, `sk`, `ja`, `zh-Hans`, matched like a browser language: `pt` and `pt-PT` are `pt-BR`, `zh-CN` is `zh-Hans`, Traditional Chinese and anything else get English). English and Czech are the texts in use; the other ten are machine drafts that no native speaker has read yet. A ticket does not store the language of its requester, so the language is one per tenant; a language per requester needs a stored language and is not built. The subject line stays `Re: <subject> [HD:token]` (the prefix is not translated; the subject is the requester's own text). What an agent writes in an answer is never translated. **Breaking for callers of the Application layer:** `MailOut.SendRatingRequestAsync` takes the language as a new parameter before the cancellation token (`null` is English).
 
 - **HD2ae: a member's own away switch** (plan step HD2, PRD AS3). A new operation `POST /api/v1/helpdesk/teams/{teamId}/actions/set-my-away` (`helpdeskTeamsSetMyAway`, `Helpdesk.Tickets.Update`, body `{ away }`) marks the caller as away or back in a team they belong to, so a member no longer needs a team manager (`set-away` of a given user, `Helpdesk.Teams.Manage`, stays for managers). A caller who is not a user member of the team gets 404. The golden OpenAPI file and the manifest changed (one new operation).
