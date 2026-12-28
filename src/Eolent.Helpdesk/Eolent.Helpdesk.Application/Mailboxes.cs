@@ -447,6 +447,12 @@ public sealed partial class MailboxPollService(
         // Without a connection (the password cannot be revealed) or when every attempted folder failed, the run failed; a run the budget cut short counts as read, so it does not keep the first place.
         var ok = connection is not null && !handlingFailed && (attempted == 0 || readable > 0);
 
+        if (attempted == 0 && folders.Count > 0 && connection is not null)
+        {
+            // The budget ran out before any folder was read: nothing was done, so the mailbox keeps its place in the queue.
+            return count;
+        }
+
         await RecordResultAsync(id, ok, cancellationToken).ConfigureAwait(false);
         return count;
     }
@@ -474,14 +480,21 @@ public sealed partial class MailboxPollService(
             {
                 var message = item.Message is { } m && IsValid(m) ? m : null;
                 skipped += message is null ? 1 : 0;
+                bool moved;
                 try
                 {
-                    await Move(folderId, read.UidValidity, item.Uid, message, mailboxId, cancellationToken).ConfigureAwait(false);
+                    moved = await Move(folderId, read.UidValidity, item.Uid, message, mailboxId, cancellationToken).ConfigureAwait(false);
                 }
                 catch (UniqueViolationException exception)
                 {
                     // A race that the repeats of the unit of work did not settle: the folder stops here and the run counts as failed, as for any message that cannot be handled.
                     throw new MessageFailedException(exception);
+                }
+
+                if (!moved)
+                {
+                    // The mailbox was paused or removed while it was read: nothing was written, so asking again would read the same messages.
+                    return count;
                 }
 
                 count++;
@@ -503,7 +516,7 @@ public sealed partial class MailboxPollService(
     }
 
     // Logs the message (when there is one) and moves the folder's position in one transaction: a crash between the two cannot lose or repeat a message, and a repeat is harmless anyway.
-    private Task<int> Move(Guid folderId, long uidValidity, long lastUid, InboundMailMessage? message, Guid mailboxId, CancellationToken cancellationToken)
+    private Task<bool> Move(Guid folderId, long uidValidity, long lastUid, InboundMailMessage? message, Guid mailboxId, CancellationToken cancellationToken)
         => HelpdeskTransactions.RunAsync(unit, async token =>
         {
             // A mailbox that is being removed, or whose folder is gone, gets nothing more: the removal must not leave a message that belongs to a mailbox that no longer exists.
@@ -511,7 +524,7 @@ public sealed partial class MailboxPollService(
             var mailbox = await store.GetAsync(mailboxId, token).ConfigureAwait(false);
             if (folder is null || mailbox is not { Status: MailboxStatuses.Active })
             {
-                return 0;
+                return false;
             }
 
             // The mailbox row is written too: its version is a concurrency token, so a removal that marks the mailbox at the same moment makes one of the two saves fail instead of both succeeding.
@@ -540,7 +553,7 @@ public sealed partial class MailboxPollService(
             folder.LastUid = lastUid;
 
             await unit.CommitAsync(token).ConfigureAwait(false);
-            return 0;
+            return true;
         }, cancellationToken);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Mailbox {MailboxId} could not be read ({Kind})")]
