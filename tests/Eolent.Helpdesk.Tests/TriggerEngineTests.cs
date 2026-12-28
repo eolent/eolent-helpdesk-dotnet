@@ -187,6 +187,31 @@ public sealed class TriggerEngineTests
     }
 
     [Fact]
+    [Trait("requirement", "TR1")]
+    public async Task A_notify_rule_mails_each_user_or_team_member_alone_with_the_text_and_the_number_only()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var team = (await HelpdeskHost.ReadAsync(await PostAsync(ann, "/api/v1/helpdesk/teams", new { name = "Billing" }))).GetProperty("id").GetString();
+        foreach (var member in new[] { HelpdeskHost.Bob, HelpdeskHost.Carol })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/teams/{team}/members", new { userId = member })).StatusCode);
+        }
+
+        await TriggerAsync(ann, "{\"name\":\"Tell\",\"event\":\"created\",\"actions\":[{\"type\":\"notify\",\"teamId\":\"" + team + "\",\"text\":\"New ticket in billing\"},{\"type\":\"notify\",\"userIds\":[\"" + HelpdeskHost.Dora + "\"],\"text\":\"For Dora\"}]}");
+        var before = host.Mailed.Sent.Count;
+        await TicketAsync(ann, "Secret invoice subject");
+
+        var sent = host.Mailed.Sent.Skip(before).ToList();
+        Assert.Equal(3, sent.Count);
+        Assert.All(sent, static m => Assert.Single(m.To));
+        Assert.Equal(3, sent.Select(static m => m.To[0]).Distinct().Count());
+        Assert.All(sent, static m => Assert.DoesNotContain("Secret", m.Subject + m.Text, StringComparison.Ordinal));
+        Assert.All(sent, static m => Assert.Contains("ticket #", m.Subject, StringComparison.Ordinal));
+        Assert.Equal(2, sent.Count(static m => m.Text.StartsWith("New ticket in billing", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     [Trait("requirement", "SR1")]
     public async Task A_template_that_comes_out_empty_skips_that_send_and_does_not_switch_the_rule_off()
     {
