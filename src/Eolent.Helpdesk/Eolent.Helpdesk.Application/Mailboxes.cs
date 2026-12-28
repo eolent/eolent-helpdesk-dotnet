@@ -411,6 +411,7 @@ public sealed partial class MailboxPollService(
         // One folder that cannot be read (renamed or removed on the server, say) is logged by type and skipped: the others are still read, and the mailbox counts as failed only when no folder could be read.
         var readable = 0;
         var attempted = 0;
+        var handlingFailed = false;
 #pragma warning disable CA1031 // A failure of one folder is counted and logged by type; the others are still read, and no server text is kept.
         foreach (var folderId in folders.Where(_ => connection is not null))
         {
@@ -430,6 +431,12 @@ public sealed partial class MailboxPollService(
                 // The mailbox was changed or removed while it was read: this is no failure of the mailbox, and the next run starts from the saved position.
                 return count;
             }
+            catch (MessageFailedException exception)
+            {
+                // A message that fails to be handled stops its folder, and that counts against the mailbox even when another folder works: otherwise a stuck message would stall silently.
+                handlingFailed = true;
+                LogUnreadable(id, exception.InnerException?.GetType().Name ?? nameof(MessageFailedException));
+            }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 LogUnreadable(id, exception.GetType().Name);
@@ -438,7 +445,7 @@ public sealed partial class MailboxPollService(
 #pragma warning restore CA1031
 
         // Without a connection (the password cannot be revealed) or when every attempted folder failed, the run failed; a run the budget cut short counts as read, so it does not keep the first place.
-        var ok = connection is not null && (attempted == 0 || readable > 0);
+        var ok = connection is not null && !handlingFailed && (attempted == 0 || readable > 0);
 
         await RecordResultAsync(id, ok, cancellationToken).ConfigureAwait(false);
         return count;
@@ -507,6 +514,12 @@ public sealed partial class MailboxPollService(
                 {
                     await handler.HandleAsync(message, token).ConfigureAwait(false);
                 }
+#pragma warning disable CA1031 // Anything but a race or a validation error is wrapped so that the poll can tell a stuck message from an unreadable folder; the type is logged, nothing of the message.
+                catch (Exception exception) when (exception is not (EolentValidationException or ConcurrencyConflictException or UniqueViolationException or OperationCanceledException))
+                {
+                    throw new MessageFailedException(exception);
+                }
+#pragma warning restore CA1031
                 catch (EolentValidationException)
                 {
                     // A message the handler can never accept (a field that is too long, say) is skipped like one without a sender: the position moves past it, or it would stop every later message of the folder.
@@ -585,4 +598,32 @@ public sealed class MailboxPollJob(MailboxPollService service) : Eolent.Kernel.J
 
     /// <inheritdoc />
     public async Task RunAsync(Eolent.Kernel.Jobs.JobContext context, CancellationToken cancellationToken) => await service.RunAsync(MaxMailboxes, cancellationToken).ConfigureAwait(false);
+}
+
+/// <summary>A message could not be handled for a reason that may be transient (PRD CH1): its folder stops where it is and the run counts as failed. It carries the cause for the log by type only.</summary>
+public sealed class MessageFailedException : Exception
+{
+    /// <summary>Wraps the cause.</summary>
+    public MessageFailedException(Exception inner)
+        : base("A message could not be handled.", inner)
+    {
+    }
+
+    /// <summary>Not for use: the type needs the cause.</summary>
+    public MessageFailedException()
+        : base("A message could not be handled.")
+    {
+    }
+
+    /// <summary>Not for use: the type needs the cause.</summary>
+    public MessageFailedException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Not for use: the type needs the cause.</summary>
+    public MessageFailedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

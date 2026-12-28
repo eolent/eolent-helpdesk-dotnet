@@ -57,6 +57,12 @@ public sealed class ImapMailboxReader(OutgoingAddressGuard guard, TimeProvider t
             {
                 candidate.Dispose();
             }
+            catch
+            {
+                // A timeout or a cancellation leaves no socket behind.
+                candidate.Dispose();
+                throw;
+            }
         }
 
         if (socket is null)
