@@ -174,6 +174,9 @@ public static class HelpdeskEvents
     /// <summary>A public message was added.</summary>
     public const string TicketReplied = "helpdesk.ticket.replied";
 
+    /// <summary>A mailbox failed five runs in a row and was marked failed (PRD CH1); the data carries the mailbox id only.</summary>
+    public const string MailboxFailed = "helpdesk.mailbox.failed";
+
     /// <summary>A time-based rule reminded of a due time (PRD DU3, TR3).</summary>
     public const string TicketDueReminder = "helpdesk.ticket.due-reminder";
 }

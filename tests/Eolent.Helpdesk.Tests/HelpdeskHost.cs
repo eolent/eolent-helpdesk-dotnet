@@ -131,6 +131,9 @@ public sealed class HelpdeskHost : IAsyncDisposable
     /// <summary>What the module queued as e-mail.</summary>
     public Outbox Mailed { get; } = new();
 
+    /// <summary>The IMAP server of the tests: a folder of messages the mailbox job reads.</summary>
+    public FakeImap Imap { get; } = new();
+
     /// <summary>The renderer the rules use for saved replies; set its Text to change what a template comes out as.</summary>
     public StubRenderer Renderer { get; } = new();
 
@@ -163,7 +166,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<ITenantDirectory>(new Tenants());
         builder.Services.AddEolentAuthorization();
         var grants = new InMemoryGrantStore();
-        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Tickets.Merge", "Helpdesk.Options", "Helpdesk.Options.Manage", "Helpdesk.Teams", "Helpdesk.Teams.Manage", "Helpdesk.Time.Manage", "Helpdesk.Articles", "Helpdesk.Articles.Manage", "Helpdesk.Replies.Manage", "Helpdesk.Rules.Manage", "Helpdesk.Views.Manage", "Helpdesk.Reports.Read", "Helpdesk.Erase");
+        grants.Set(Ann, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Create", "Helpdesk.Tickets.Update", "Helpdesk.Tickets.Reply", "Helpdesk.Tickets.Merge", "Helpdesk.Options", "Helpdesk.Options.Manage", "Helpdesk.Teams", "Helpdesk.Teams.Manage", "Helpdesk.Time.Manage", "Helpdesk.Articles", "Helpdesk.Articles.Manage", "Helpdesk.Replies.Manage", "Helpdesk.Rules.Manage", "Helpdesk.Views.Manage", "Helpdesk.Reports.Read", "Helpdesk.Erase", "Helpdesk.Mailboxes", "Helpdesk.Mailboxes.Manage");
         grants.Set(Bob, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read");
         grants.Set(Carol, ConformanceFixture.TenantA, false);
         grants.Set(Dora, ConformanceFixture.TenantA, false, "Helpdesk.Tickets", "Helpdesk.Tickets.Read", "Helpdesk.Tickets.Update");
@@ -178,6 +181,7 @@ public sealed class HelpdeskHost : IAsyncDisposable
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.ITeamAssignment>(new Eolent.Helpdesk.Infrastructure.CrmTeamAssignment(new Eolent.Crm.Contracts.FakeCrmModuleClient("helpdesk")));
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.ISavedReplyRenderer>(Renderer);
         builder.Services.AddSingleton<Eolent.Kernel.Mail.IMailSender>(Mailed);
+        builder.Services.AddSingleton<Eolent.Helpdesk.Application.IMailboxReader>(Imap);
         builder.Services.AddSingleton<Eolent.Helpdesk.Application.IServiceLevel>(ServiceLevel);
         builder.Services.AddEolentListQueries();
         var database = Guid.NewGuid().ToString();
@@ -235,6 +239,20 @@ public sealed class HelpdeskHost : IAsyncDisposable
         return 0;
     });
 
+    public Task<int> RunMailboxPollAsync() => InScopeAsync(sp => sp.GetRequiredService<Eolent.Helpdesk.Application.MailboxPollService>().RunAsync(20, CancellationToken.None));
+
+    public Task<(string Status, int Failures, long? LastUid, long? Validity)> MailboxStateAsync(Guid id, string folder) => InScopeAsync(async sp =>
+    {
+        var store = sp.GetRequiredService<Eolent.Helpdesk.Application.IMailboxStore>();
+        var mailbox = (await store.GetAsync(id, CancellationToken.None))!;
+        var f = (await store.GetFoldersAsync(id, CancellationToken.None)).Single(x => x.Name == folder);
+        return (mailbox.Status, mailbox.FailureCount, f.LastUid, f.UidValidity);
+    });
+
+    public Task<string> StoredPasswordAsync(Guid id) => InScopeAsync(async sp => (await sp.GetRequiredService<Eolent.Helpdesk.Application.IMailboxStore>().GetAsync(id, CancellationToken.None))!.ProtectedPassword);
+
+    public Task<int> FolderCountAsync(Guid id) => InScopeAsync(async sp => (await sp.GetRequiredService<Eolent.Helpdesk.Application.IMailboxStore>().GetFoldersAsync(id, CancellationToken.None)).Count);
+
     /// <summary>Every message the outbox holds (events and audit entries) as JSON text.</summary>
     public Task<IReadOnlyList<(string Type, string Json)>> OutboxAsync() => InScopeAsync(async sp =>
     {
@@ -284,4 +302,52 @@ public sealed class StubRenderer : Eolent.Helpdesk.Application.ISavedReplyRender
 
     public Task<Eolent.Helpdesk.Application.RenderedReply?> RenderAsync(Guid templateId, Eolent.Helpdesk.Domain.Ticket ticket, CancellationToken cancellationToken)
         => Task.FromResult<Eolent.Helpdesk.Application.RenderedReply?>(new Eolent.Helpdesk.Application.RenderedReply(Text ?? "Thanks, we got ticket " + ticket.Number));
+}
+
+/// <summary>An IMAP server of the tests (the port the mailbox job reads through): folders of numbered messages. It can only be read.</summary>
+public sealed class FakeImap : Eolent.Helpdesk.Application.IMailboxReader
+{
+    private readonly Dictionary<string, (long Validity, List<(long Uid, Eolent.Kernel.Mail.InboundMailMessage? Message)> Messages)> _folders = [];
+    private long _next = 1;
+
+    /// <summary>When set, every read fails as a broken connection would.</summary>
+    public bool Fail { get; set; }
+
+    /// <summary>The password of the last read; the tests compare it with the one they registered.</summary>
+    public string? LastPassword { get; private set; }
+
+    /// <summary>The server and the folder of every read.</summary>
+    public List<(string Host, int Port, string User, string Folder)> Reads { get; } = [];
+
+    public void AddFolder(string name, long validity = 1) => _folders[name] = (validity, []);
+
+    public long Add(string folder, Eolent.Kernel.Mail.InboundMailMessage? message)
+    {
+        var uid = _next++;
+        _folders[folder].Messages.Add((uid, message));
+        return uid;
+    }
+
+    public void ChangeValidity(string folder, long validity) => _folders[folder] = (validity, _folders[folder].Messages);
+
+    public Task<Eolent.Helpdesk.Application.MailboxRead> ReadAsync(Eolent.Helpdesk.Application.MailboxConnection connection, string folder, long? knownUidValidity, long? afterUid, int max, CancellationToken cancellationToken)
+    {
+        Reads.Add((connection.Host, connection.Port, connection.UserName, folder));
+        LastPassword = connection.Password;
+        if (Fail)
+        {
+            throw new System.IO.IOException("The server is down.");
+        }
+
+        var (validity, messages) = _folders[folder];
+        var end = messages.Count == 0 ? 0 : messages.Max(static m => m.Uid);
+        if (knownUidValidity != validity || afterUid is null)
+        {
+            return Task.FromResult(new Eolent.Helpdesk.Application.MailboxRead(validity, end, Reset: true, [], More: false));
+        }
+
+        var found = messages.Where(m => m.Uid > afterUid.Value).OrderBy(static m => m.Uid).ToList();
+        var items = found.Take(max).Select(static m => new Eolent.Helpdesk.Application.MailboxItem(m.Uid, m.Message)).ToList();
+        return Task.FromResult(new Eolent.Helpdesk.Application.MailboxRead(validity, items.Count > 0 ? items[^1].Uid : afterUid.Value, Reset: false, items, found.Count > max));
+    }
 }

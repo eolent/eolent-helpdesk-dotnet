@@ -4,8 +4,10 @@ using Eolent.Helpdesk.Application;
 using Eolent.Helpdesk.Contracts;
 using Eolent.Helpdesk.Infrastructure;
 using Eolent.Kernel.Data;
+using Eolent.Kernel.Http;
 using Eolent.Kernel.Jobs;
 using Eolent.Kernel.Modules;
+using Eolent.Kernel.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -73,6 +75,15 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<IErasureStore, EfErasureStore>();
         services.TryAddScoped<ErasureService>();
         services.TryAddScoped<InboundMailHandler>();
+
+        // Mailboxes (PRD CH1): the password of a mailbox is a secret of its record (ADR 0026); the IMAP server's address goes through the outgoing-address check.
+        services.AddEolentSecretColumn(MailboxSecrets.Password);
+        services.AddEolentOutgoingClient(ImapMailboxReader.ClientName);
+        services.TryAddScoped<IMailboxStore, EfMailboxStore>();
+        services.TryAddScoped<IMailboxReader, ImapMailboxReader>();
+        services.TryAddScoped<MailboxService>();
+        services.TryAddScoped<MailboxPollService>();
+        services.AddEolentJob<MailboxPollJob>(MailboxPollJob.Name);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Mail.IInboundMailHandler, InboundMailHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Eolent.Kernel.Outbox.IEventSubscriber, RequesterErasedSubscriber>());
 

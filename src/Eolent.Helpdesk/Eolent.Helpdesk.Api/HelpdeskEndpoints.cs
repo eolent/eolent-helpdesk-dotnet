@@ -694,6 +694,7 @@ public static class HelpdeskEndpoints
             .RequirePermission("Helpdesk.Tickets.Update")
             .EolentOperation(Module, "helpdeskBlockedSendersDelete", Tenancy.TenantScoped, "BlockedSender", "Lift the block of a sender.")
             .Produces(StatusCodes.Status204NoContent);
+        MailboxEndpoints.Map(endpoints);
         return endpoints;
     }
 

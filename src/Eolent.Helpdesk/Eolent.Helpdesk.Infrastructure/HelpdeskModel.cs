@@ -12,6 +12,26 @@ public sealed class HelpdeskModel : IModuleModel
     public void Configure(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
+        modelBuilder.Entity<Mailbox>(e =>
+        {
+            e.ToTable("helpdesk_mailboxes");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(static x => x.Host).HasMaxLength(255).IsRequired();
+            e.Property(static x => x.UserName).HasMaxLength(255).IsRequired();
+            e.Property(static x => x.ProtectedPassword).HasMaxLength(2000).IsRequired();
+            e.Property(static x => x.Status).HasMaxLength(10).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.Status });
+        });
+        modelBuilder.Entity<MailboxFolder>(e =>
+        {
+            e.ToTable("helpdesk_mailbox_folders");
+            e.HasKey(static x => x.Id);
+            e.Property(static x => x.Id).ValueGeneratedNever();
+            e.Property(static x => x.Name).HasMaxLength(255).IsRequired();
+            e.HasIndex(static x => new { x.TenantId, x.MailboxId, x.Name }).IsUnique();
+        });
         modelBuilder.Entity<Ticket>(e =>
         {
             e.ToTable("helpdesk_tickets");
