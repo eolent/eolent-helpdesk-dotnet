@@ -81,6 +81,7 @@ public sealed class TriggerEngine(
     ISavedReplyRenderer renderer,
     IPrincipalDirectory principals,
     IMailSender sender,
+    IMailStore mailStore,
     ChangeOrigin origin,
     IAuditTrail audit,
     IIdGenerator ids,
@@ -339,12 +340,15 @@ public sealed class TriggerEngine(
             ? listed
             : action.TeamId is { } teamId ? [.. (await teamStore.GetMembersAsync([teamId], cancellationToken).ConfigureAwait(false)).Select(static m => m.UserId).Distinct()] : [];
         var contacts = userIds.Count == 0 ? [] : await principals.GetContactsAsync(userIds, cancellationToken).ConfigureAwait(false);
+        var addresses = contacts.Select(static c => c.Email).OfType<string>().Where(MailLimits.IsAddress).DistinctBy(TicketMail.Key).ToList();
+        // Never to an address of the tenant's own support desk: it would be read back in and open or answer a ticket (PRD CH4); one mail per address, however many people share it.
+        var own = addresses.Count == 0 ? new HashSet<string>() : await mailStore.FindSupportKeysAsync([.. addresses.Select(TicketMail.BaseKey).Distinct()], cancellationToken).ConfigureAwait(false);
         var sent = 0;
-        foreach (var contact in contacts.Where(static c => c.Email is not null && MailLimits.IsAddress(c.Email)))
+        foreach (var address in addresses.Where(a => !own.Contains(TicketMail.BaseKey(a))))
         {
             var subject = "Helpdesk: ticket #" + ticket.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var body = (action.Text ?? string.Empty) + "\n\n" + subject;
-            var queued = await sender.QueueAsync(new MailMessage("helpdesk-notify-" + ids.NewId().ToString("N"), [contact.Email!], subject, body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
+            var queued = await sender.QueueAsync(new MailMessage("helpdesk-notify-" + ids.NewId().ToString("N"), [address], subject, body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
             if (queued == MailQueueResult.NotAvailable)
             {
                 break;

@@ -212,6 +212,24 @@ public sealed class TriggerEngineTests
     }
 
     [Fact]
+    [Trait("requirement", "CH4")]
+    public async Task A_notify_rule_never_mails_an_address_of_the_support_desk_and_mails_a_shared_address_once()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var deskAddress = HelpdeskHost.Dora.ToString("N")[..8] + "@example.test";
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/helpdesk/support-addresses") { Content = HelpdeskHost.Json(new { address = deskAddress }) };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Created, (await ann.SendAsync(request)).StatusCode);
+        await TriggerAsync(ann, "{\"name\":\"Tell\",\"event\":\"created\",\"actions\":[{\"type\":\"notify\",\"userIds\":[\"" + HelpdeskHost.Dora + "\",\"" + HelpdeskHost.Bob + "\",\"" + HelpdeskHost.Bob + "\"],\"text\":\"Hi\"}]}");
+        var before = host.Mailed.Sent.Count;
+        await TicketAsync(ann, "Printer jam");
+
+        var sent = host.Mailed.Sent.Skip(before).ToList();
+        Assert.Equal(HelpdeskHost.Bob.ToString("N")[..8] + "@example.test", Assert.Single(sent).To[0]);
+    }
+
+    [Fact]
     [Trait("requirement", "SR1")]
     public async Task A_template_that_comes_out_empty_skips_that_send_and_does_not_switch_the_rule_off()
     {
