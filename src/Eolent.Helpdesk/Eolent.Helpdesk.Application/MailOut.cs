@@ -86,9 +86,9 @@ public sealed class MailOut(IMailStore mail, IRequesterDirectory directory, IMai
 
     /// <summary>
     /// Queues the request to rate a solved ticket (PRD SA1) to its requester, in the caller's unit of work: one mail per ticket (the key is the ticket id), with the link <paramref name="portalLink"/> and no
-    /// ticket text but the subject line. Nothing is queued when there is no address, the address is the tenant's own desk, or no mail module is installed; the portal asks all the same.
+    /// ticket text but the subject line, written in <paramref name="language"/> (<see cref="HelpdeskMailText"/>; English when it is none of the twelve). Nothing is queued when there is no address, the address is the tenant's own desk, or no mail module is installed; the portal asks all the same.
     /// </summary>
-    public async Task<bool> SendRatingRequestAsync(Ticket ticket, string portalLink, CancellationToken cancellationToken)
+    public async Task<bool> SendRatingRequestAsync(Ticket ticket, string portalLink, string? language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(portalLink);
@@ -99,7 +99,7 @@ public sealed class MailOut(IMailStore mail, IRequesterDirectory directory, IMai
             return false;
         }
 
-        var body = $"Your request #{ticket.Number} was marked as solved. How did we do? You can rate it here: {portalLink}";
+        var body = HelpdeskMailText.RatingRequest(language, ticket.Number, portalLink);
         var queued = await sender.QueueAsync(new MailMessage("helpdesk-rating-" + ticket.Id.ToString("N"), [to], SubjectOf(ticket), body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
         if (queued == MailQueueResult.NotAvailable)
         {

@@ -174,6 +174,68 @@ public sealed class MailOutTests
         Assert.Single(host.Mailed.Sent);
     }
 
+    [Theory]
+    [Trait("requirement", "SA1")]
+    [InlineData("de", "Anfrage Nr.")]
+    [InlineData("zh-TW", "Your request #")]
+    [InlineData("ru", "Your request #")]
+    [InlineData(null, "Your request #")]
+    public async Task The_rating_mail_is_written_in_the_language_of_the_tenant_setting_and_in_English_when_it_is_none_of_the_twelve(string? language, string expected)
+    {
+        await using var host = await HostAsync();
+        var (id, _) = await OpenAsync(host);
+        await host.InScopeAsync(async sp =>
+        {
+            var settings = sp.GetRequiredService<Eolent.Kernel.Settings.ISettings>();
+            var context = new Eolent.Kernel.Settings.SettingContext(Eolent.Kernel.Testing.ConformanceFixture.TenantA);
+            await settings.SetAsync(HelpdeskSettings.PortalBaseUrl, Eolent.Kernel.Settings.SettingLevel.Tenant, "https://support.example.test/", context);
+            if (language is not null)
+            {
+                await settings.SetAsync(HelpdeskSettings.MailLanguage, Eolent.Kernel.Settings.SettingLevel.Tenant, language, context);
+            }
+
+            return 0;
+        });
+
+        await SolveAsync(host, id);
+        var asked = Assert.Single(host.Mailed.Sent);
+        Assert.Contains(expected, asked.Text, StringComparison.Ordinal);
+        Assert.Contains("https://support.example.test/helpdesk/portal", asked.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("requirement", "SA1")]
+    public void Every_language_of_the_platform_has_a_rating_text_with_the_number_and_the_link_and_nothing_else_in_braces()
+    {
+        string[] languages = ["en", "cs", "de", "es", "fr", "it", "pt-BR", "pl", "nl", "sk", "ja", "zh-Hans"];
+        Assert.Equal(languages.Order(), HelpdeskMailText.Rating.Keys.Order());
+        foreach (var (language, text) in HelpdeskMailText.Rating)
+        {
+            Assert.Equal(1, text.Split("{number}").Length - 1);
+            Assert.Equal(1, text.Split("{link}").Length - 1);
+            Assert.DoesNotContain("{", text.Replace("{number}", string.Empty, StringComparison.Ordinal).Replace("{link}", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            var written = HelpdeskMailText.RatingRequest(language, 42, "https://x.test/p");
+            Assert.Contains("42", written, StringComparison.Ordinal);
+            Assert.EndsWith("https://x.test/p", written, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [Trait("requirement", "SA1")]
+    [InlineData("cs-CZ", "cs")]
+    [InlineData("DE_at", "de")]
+    [InlineData("pt", "pt-BR")]
+    [InlineData("pt-PT", "pt-BR")]
+    [InlineData("zh-CN", "zh-Hans")]
+    [InlineData("zh-Hans-CN", "zh-Hans")]
+    [InlineData("zh-Hans-HK", "zh-Hans")]
+    [InlineData("zh-TW", null)]
+    [InlineData("zh-Hant", null)]
+    [InlineData("ru", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void A_language_tag_is_matched_like_a_browser_language(string? tag, string? expected) => Assert.Equal(expected, HelpdeskMailText.Supported(tag));
+
     [Fact]
     [Trait("requirement", "SA1")]
     public async Task Without_a_portal_address_no_rating_mail_is_sent()
