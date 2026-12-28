@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Požadavek nelze převést ze stavu {from} do stavu {to}.",
   "Helpdesk.Tickets.Closed.Title": "Požadavek je uzavřený",
   "Helpdesk.Tickets.Closed.Detail": "Uzavřený požadavek už nelze měnit.",
+  "Helpdesk.Messages.Collision.Title": "Mezitím přišla zpráva",
+  "Helpdesk.Messages.Collision.Detail": "Po otevření odpovědi někdo přidal zprávu. Přečtěte si ji a odpověď odešlete znovu.",
   "Helpdesk.Options.Unknown.Title": "Neznámá hodnota",
   "Helpdesk.Options.Unknown.Detail": "Hodnota není aktivní hodnotou seznamu {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "Kód je obsazený",

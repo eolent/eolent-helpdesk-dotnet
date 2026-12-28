@@ -300,7 +300,7 @@ public static class HelpdeskEndpoints
             .Produces<MessageListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/tickets/{ticketId}/messages", (Func<string, HttpContext, TicketService, MessageService, Task<IResult>>)ReplyAsync)
             .RequirePermission("Helpdesk.Tickets.Reply")
-            .EolentOperation(Module, "helpdeskTicketsReply", Tenancy.TenantScoped, "TicketMessage", "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409.")
+            .EolentOperation(Module, "helpdeskTicketsReply", Tenancy.TenantScoped, "TicketMessage", "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409, and so is an answer whose seenUntil (the ticket's lastMessageAt when the composer opened) is older than the last message: read it first (Helpdesk.Messages.Collision).")
             .Idempotent()
             .Accepts<AddMessage>("application/json")
             .ProducesProblem(StatusCodes.Status409Conflict)

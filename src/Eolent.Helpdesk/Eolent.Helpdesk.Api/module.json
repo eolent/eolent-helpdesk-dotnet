@@ -396,6 +396,11 @@
       "description": "The ticket is closed and takes no more changes."
     },
     {
+      "code": "Helpdesk.Messages.Collision",
+      "status": 409,
+      "description": "A message arrived after the composer was opened (seenUntil is older than the ticket's lastMessageAt); read it first."
+    },
+    {
       "code": "Helpdesk.Options.Unknown",
       "status": 400,
       "description": "The value is not an active value of the list.",
@@ -1040,7 +1045,7 @@
       "operationId": "helpdeskTicketsReply",
       "method": "POST",
       "path": "/api/v1/helpdesk/tickets/{ticketId}/messages",
-      "description": "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409.",
+      "description": "Answer the requester with a public message. Unless the answer names a status, a new or open ticket moves to waitingForRequester. A closed ticket is refused with 409, and so is an answer whose seenUntil (the ticket's lastMessageAt when the composer opened) is older than the last message: read it first (Helpdesk.Messages.Collision).",
       "permission": "Helpdesk.Tickets.Reply",
       "tenancy": "tenantScoped",
       "entity": "TicketMessage"

@@ -34,6 +34,29 @@ public sealed class MessageTests
         => await HelpdeskHost.ReadAsync(await client.GetAsync("/api/v1/helpdesk/tickets/" + id));
 
     [Fact]
+    [Trait("requirement", "AS5")]
+    public async Task An_answer_written_before_another_message_arrived_is_refused_until_the_agent_has_seen_it()
+    {
+        await using var host = new HelpdeskHost();
+        var ann = host.Client(HelpdeskHost.Ann);
+        var id = await OpenAsync(ann);
+        var opened = (await TicketAsync(ann, id)).GetProperty("lastMessageAt").GetDateTimeOffset();
+        var url = $"/api/v1/helpdesk/tickets/{id}/messages";
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, $"/api/v1/helpdesk/tickets/{id}/notes", new { body = "A colleague's note" })).Response.StatusCode);
+
+        var (late, problem) = await PostAsync(ann, url, new { body = "My answer", seenUntil = opened.AddMilliseconds(-1) });
+        Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+        Assert.Equal("Helpdesk.Messages.Collision", problem.GetProperty("code").GetString());
+
+        var seen = (await TicketAsync(ann, id)).GetProperty("lastMessageAt").GetDateTimeOffset();
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "My answer", seenUntil = seen })).Response.StatusCode);
+        var cut = (await TicketAsync(ann, id)).GetProperty("lastMessageAt").GetDateTimeOffset();
+        var millisecond = DateTimeOffset.FromUnixTimeMilliseconds(cut.ToUnixTimeMilliseconds());
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "A browser's time", seenUntil = millisecond })).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(ann, url, new { body = "Without the check" })).Response.StatusCode);
+    }
+
+    [Fact]
     [Trait("requirement", "M1")]
     [Trait("requirement", "M2")]
     [Trait("requirement", "T2")]

@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Zgłoszenie nie może przejść ze statusu {from} do {to}.",
   "Helpdesk.Tickets.Closed.Title": "Zgłoszenie jest zamknięte",
   "Helpdesk.Tickets.Closed.Detail": "Zamknięte zgłoszenie nie przyjmuje już zmian.",
+  "Helpdesk.Messages.Collision.Title": "W międzyczasie przyszła wiadomość",
+  "Helpdesk.Messages.Collision.Detail": "Ktoś dodał wiadomość po otwarciu odpowiedzi. Przeczytaj ją i wyślij odpowiedź ponownie.",
   "Helpdesk.Options.Unknown.Title": "Nieznana wartość",
   "Helpdesk.Options.Unknown.Detail": "Ta wartość nie jest aktywną wartością listy {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "Kod jest zajęty",

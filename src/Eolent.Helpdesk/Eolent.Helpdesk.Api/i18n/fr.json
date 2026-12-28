@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Un ticket ne peut pas passer de {from} à {to}.",
   "Helpdesk.Tickets.Closed.Title": "Le ticket est fermé",
   "Helpdesk.Tickets.Closed.Detail": "Un ticket fermé n’accepte plus de modifications.",
+  "Helpdesk.Messages.Collision.Title": "Un message est arrivé entre-temps",
+  "Helpdesk.Messages.Collision.Detail": "Quelqu'un a ajouté un message après l'ouverture de votre réponse. Lisez-le, puis envoyez de nouveau votre réponse.",
   "Helpdesk.Options.Unknown.Title": "Valeur inconnue",
   "Helpdesk.Options.Unknown.Detail": "La valeur n’est pas une valeur active de la liste {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "Le code est déjà utilisé",

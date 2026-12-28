@@ -4,6 +4,10 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+### Added
+
+- Collision on an answer (PRD AS5): `AddMessage` takes an optional `seenUntil`, the ticket's `lastMessageAt` as the composer saw it; when a message arrived since, the answer is refused with 409 `Helpdesk.Messages.Collision` and the agent reads it first. Who is viewing or writing is not built (it needs a live channel).
+
 ## 0.2.0-alpha.18
 
 **Upgrade from `0.2.0-alpha.17`:** this version needs the kernel and the CRM `0.2.0-alpha.18` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`), `Eolent.Crm` and `Eolent.Helpdesk` to `0.2.0-alpha.18` in `Directory.Packages.props`, and update the OpenAPI description if you generate clients from it.

@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "A ticket cannot move from {from} to {to}.",
   "Helpdesk.Tickets.Closed.Title": "The ticket is closed",
   "Helpdesk.Tickets.Closed.Detail": "A closed ticket takes no more changes.",
+  "Helpdesk.Messages.Collision.Title": "A message arrived meanwhile",
+  "Helpdesk.Messages.Collision.Detail": "Someone added a message after you opened the answer. Read it, then send your answer again.",
   "Helpdesk.Options.Unknown.Title": "Unknown value",
   "Helpdesk.Options.Unknown.Detail": "The value is not an active value of the list {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "The code is taken",

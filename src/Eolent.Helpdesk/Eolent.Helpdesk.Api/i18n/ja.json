@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "チケットを {from} から {to} に移行することはできません。",
   "Helpdesk.Tickets.Closed.Title": "チケットはクローズされています",
   "Helpdesk.Tickets.Closed.Detail": "クローズされたチケットは、これ以上変更できません。",
+  "Helpdesk.Messages.Collision.Title": "その間にメッセージが届きました",
+  "Helpdesk.Messages.Collision.Detail": "返信を開いた後に誰かがメッセージを追加しました。内容を確認してから、もう一度返信を送信してください。",
   "Helpdesk.Options.Unknown.Title": "不明な値です",
   "Helpdesk.Options.Unknown.Detail": "この値は、リスト {kind} の有効な値ではありません。",
   "Helpdesk.Options.CodeTaken.Title": "このコードは既に使用されています",
