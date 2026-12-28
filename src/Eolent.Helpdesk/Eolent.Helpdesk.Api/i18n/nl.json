@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Een ticket kan niet van {from} naar {to} gaan.",
   "Helpdesk.Tickets.Closed.Title": "Het ticket is gesloten",
   "Helpdesk.Tickets.Closed.Detail": "Een gesloten ticket accepteert geen wijzigingen meer.",
+  "Helpdesk.Messages.Collision.Title": "Er is intussen een bericht binnengekomen",
+  "Helpdesk.Messages.Collision.Detail": "Iemand heeft een bericht toegevoegd nadat u het antwoord opende. Lees het en verstuur uw antwoord opnieuw.",
   "Helpdesk.Options.Unknown.Title": "Onbekende waarde",
   "Helpdesk.Options.Unknown.Detail": "De waarde is geen actieve waarde van de lijst {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "De code is al in gebruik",

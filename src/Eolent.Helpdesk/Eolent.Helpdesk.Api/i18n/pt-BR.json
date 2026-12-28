@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Um ticket não pode passar de {from} para {to}.",
   "Helpdesk.Tickets.Closed.Title": "O ticket está fechado",
   "Helpdesk.Tickets.Closed.Detail": "Um ticket fechado não aceita mais alterações.",
+  "Helpdesk.Messages.Collision.Title": "Chegou uma mensagem enquanto isso",
+  "Helpdesk.Messages.Collision.Detail": "Alguém adicionou uma mensagem depois que você abriu a resposta. Leia-a e envie sua resposta novamente.",
   "Helpdesk.Options.Unknown.Title": "Valor desconhecido",
   "Helpdesk.Options.Unknown.Detail": "O valor não é um valor ativo da lista {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "O código já está em uso",

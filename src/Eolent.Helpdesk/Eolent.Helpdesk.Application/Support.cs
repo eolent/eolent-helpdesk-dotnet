@@ -15,6 +15,9 @@ public static class HelpdeskErrors
     /// <summary>The ticket is closed and takes no more changes (PRD T2, T7): 409.</summary>
     public const string TicketClosed = "Helpdesk.Tickets.Closed";
 
+    /// <summary>A message arrived after the composer was opened (PRD AS5): 409, read it first.</summary>
+    public const string MessageCollision = "Helpdesk.Messages.Collision";
+
     /// <summary>An option value of a list is unknown or inactive: 400.</summary>
     public const string OptionUnknown = "Helpdesk.Options.Unknown";
 

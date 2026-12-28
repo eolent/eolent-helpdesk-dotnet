@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Ein Ticket kann nicht von {from} zu {to} wechseln.",
   "Helpdesk.Tickets.Closed.Title": "Das Ticket ist geschlossen",
   "Helpdesk.Tickets.Closed.Detail": "Ein geschlossenes Ticket nimmt keine Änderungen mehr an.",
+  "Helpdesk.Messages.Collision.Title": "Inzwischen ist eine Nachricht eingegangen",
+  "Helpdesk.Messages.Collision.Detail": "Jemand hat eine Nachricht hinzugefügt, nachdem Sie die Antwort geöffnet haben. Lesen Sie sie und senden Sie Ihre Antwort erneut.",
   "Helpdesk.Options.Unknown.Title": "Unbekannter Wert",
   "Helpdesk.Options.Unknown.Detail": "Der Wert ist kein aktiver Wert der Liste {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "Der Code ist vergeben",

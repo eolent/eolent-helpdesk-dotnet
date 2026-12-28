@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "工单不能从 {from} 变为 {to}。",
   "Helpdesk.Tickets.Closed.Title": "该工单已关闭",
   "Helpdesk.Tickets.Closed.Detail": "已关闭的工单不再接受更改。",
+  "Helpdesk.Messages.Collision.Title": "期间有新消息到达",
+  "Helpdesk.Messages.Collision.Detail": "在您打开回复后，有人添加了一条消息。请先阅读，然后重新发送您的回复。",
   "Helpdesk.Options.Unknown.Title": "未知的值",
   "Helpdesk.Options.Unknown.Detail": "该值不是列表 {kind} 中的有效值。",
   "Helpdesk.Options.CodeTaken.Title": "该代码已被使用",

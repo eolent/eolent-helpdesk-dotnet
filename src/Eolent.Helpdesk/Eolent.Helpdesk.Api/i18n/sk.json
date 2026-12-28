@@ -3,6 +3,8 @@
   "Helpdesk.Tickets.StatusInvalid.Detail": "Tiket nemôže prejsť zo stavu {from} do stavu {to}.",
   "Helpdesk.Tickets.Closed.Title": "Tiket je zatvorený",
   "Helpdesk.Tickets.Closed.Detail": "Zatvorený tiket už neprijíma ďalšie zmeny.",
+  "Helpdesk.Messages.Collision.Title": "Medzitým prišla správa",
+  "Helpdesk.Messages.Collision.Detail": "Po otvorení odpovede niekto pridal správu. Prečítajte si ju a odpoveď odošlite znova.",
   "Helpdesk.Options.Unknown.Title": "Neznáma hodnota",
   "Helpdesk.Options.Unknown.Detail": "Hodnota nie je aktívnou hodnotou zoznamu {kind}.",
   "Helpdesk.Options.CodeTaken.Title": "Kód je obsadený",
