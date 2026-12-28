@@ -4,6 +4,12 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.18
+
+**Upgrade from `0.2.0-alpha.17`:** this version needs the kernel and the CRM `0.2.0-alpha.18` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`), `Eolent.Crm` and `Eolent.Helpdesk` to `0.2.0-alpha.18` in `Directory.Packages.props`, and update the OpenAPI description if you generate clients from it.
+
+- Raised to the kernel `0.2.0-alpha.18`; released with every kernel release at the kernel's version (hub ADR 0024).
+
 - **HD2ae: a member's own away switch** (plan step HD2, PRD AS3). A new operation `POST /api/v1/helpdesk/teams/{teamId}/actions/set-my-away` (`helpdeskTeamsSetMyAway`, `Helpdesk.Tickets.Update`, body `{ away }`) marks the caller as away or back in a team they belong to, so a member no longer needs a team manager (`set-away` of a given user, `Helpdesk.Teams.Manage`, stays for managers). A caller who is not a user member of the team gets 404. The golden OpenAPI file and the manifest changed (one new operation).
 
 - **HD2ad: erasure of a requester** (plan step HD2, PRD D2). The module subscribes to **`crm.lead.erased`** and **`parties.person.erased`** (declared in `module.json`) and erases every ticket of that lead or person as in D1: every status, spam included, one ticket per unit of work, in batches of 50. Delivery is at least once and an erased ticket is not found again, so a repeat changes nothing. `parties.company.erased` needs no action because a ticket's requester is never a company.
