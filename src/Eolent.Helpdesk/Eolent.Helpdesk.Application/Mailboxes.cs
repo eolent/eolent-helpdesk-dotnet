@@ -149,7 +149,7 @@ public sealed class MailboxService(
         mailbox.UpdatedAt = mailbox.CreatedAt;
         Apply(mailbox, request.Name, request.Host, request.Port, request.UserName, problems);
         var password = CheckPassword(request.Password, required: true, problems);
-        var folders = CheckFolders(request.Folders ?? ["INBOX"], problems);
+        var folders = CheckFolders(request.Folders is { Count: > 0 } named ? named : ["INBOX"], problems);
         if (problems.Count > 0)
         {
             throw new EolentValidationException(problems);

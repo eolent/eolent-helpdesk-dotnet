@@ -79,6 +79,10 @@ public sealed class MailboxTests
         Assert.Contains(id.ToString(), list, StringComparison.Ordinal);
         Assert.DoesNotContain(Password, shown.GetRawText() + list, StringComparison.Ordinal);
 
+        // An empty list of folders means INBOX, like none.
+        var empty = await RegisterAsync(ann, "Empty", []);
+        Assert.Equal("INBOX", Assert.Single((await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/mailboxes/" + empty))).GetProperty("folders").EnumerateArray()).GetString());
+
         var stored = await host.StoredPasswordAsync(id);
         Assert.NotEmpty(stored);
         Assert.DoesNotContain(Password, stored, StringComparison.Ordinal);
