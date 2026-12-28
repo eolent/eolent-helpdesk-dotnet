@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -194,6 +195,52 @@ public sealed class MailboxTests
         await host.RunMailboxPollAsync();
         Assert.Equal(1, await TicketCountAsync(host));
         Assert.Equal(("active", 0), ((await host.MailboxStateAsync(id, "INBOX")).Status, (await host.MailboxStateAsync(id, "INBOX")).Failures));
+    }
+
+    [Fact]
+    [Trait("requirement", "CH1")]
+    public async Task One_broken_folder_does_not_stop_the_others_and_the_mailbox_fails_only_when_no_folder_can_be_read()
+    {
+        await using var host = await HostAsync();
+        var ann = host.Client(HelpdeskHost.Ann);
+        host.Imap.AddFolder("INBOX");
+        host.Imap.AddFolder("Gone");
+        var id = await RegisterAsync(ann, folders: ["Gone", "inbox"]);
+        Assert.Equal(["INBOX", "Gone"], (await HelpdeskHost.ReadAsync(await ann.GetAsync("/api/v1/helpdesk/mailboxes/" + id))).GetProperty("folders").EnumerateArray().Select(static f => f.GetString()!).Order(StringComparer.Ordinal).Reverse());
+        await host.RunMailboxPollAsync();
+        host.Imap.BrokenFolder = "Gone";
+        host.Imap.Add("INBOX", Mail("<ok@x>"));
+        for (var i = 0; i < 6; i++)
+        {
+            await host.RunMailboxPollAsync();
+        }
+
+        // The INBOX was read in every run, so the mailbox never failed, and the mail of the working folder became a ticket.
+        Assert.Equal(("active", 0), ((await host.MailboxStateAsync(id, "INBOX")).Status, (await host.MailboxStateAsync(id, "INBOX")).Failures));
+        Assert.Equal(1, await TicketCountAsync(host));
+
+        // When every folder fails, the runs count.
+        host.Imap.Fail = true;
+        await host.RunMailboxPollAsync();
+        Assert.Equal(1, (await host.MailboxStateAsync(id, "INBOX")).Failures);
+    }
+
+    [Fact]
+    [Trait("requirement", "CH1")]
+    [Trait("requirement", "CH4")]
+    public async Task An_automatic_reply_that_arrives_by_imap_opens_no_ticket_and_a_long_password_fits_its_column()
+    {
+        await using var host = await HostAsync();
+        var ann = host.Client(HelpdeskHost.Ann);
+        host.Imap.AddFolder("INBOX");
+        var (response, body) = await PostAsync(ann, "/api/v1/helpdesk/mailboxes", new { name = "Long", host = "imap.example.test", port = 993, userName = HelpdeskHost.Support, password = new string('p', 500) });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True((await host.StoredPasswordAsync(body.GetProperty("id").GetGuid())).Length <= 2000);
+        await host.RunMailboxPollAsync();
+        host.Imap.Add("INBOX", Mail("<auto@x>", subject: "Out of office: back on Monday"));
+        host.Imap.Add("INBOX", Mail("<real@x>"));
+        await host.RunMailboxPollAsync();
+        Assert.Equal(1, await TicketCountAsync(host));
     }
 
     [Fact]

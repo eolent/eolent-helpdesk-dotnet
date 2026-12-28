@@ -329,6 +329,12 @@ public sealed class MailboxService(
                 break;
             }
 
+            // INBOX is case-insensitive in IMAP, so it is kept in one spelling: two folders with two positions would read its mail twice.
+            if (name.Equals("INBOX", StringComparison.OrdinalIgnoreCase))
+            {
+                name = "INBOX";
+            }
+
             if (!clean.Contains(name, StringComparer.Ordinal))
             {
                 clean.Add(name);
@@ -367,20 +373,29 @@ public sealed partial class MailboxPollService(
     private const int BatchSize = 50;
     private const int BatchesPerFolder = 4;
 
+    // The job's own timeout is ten minutes; nothing new is started after this budget, so the run ends by itself and records what it did.
+    private static readonly TimeSpan Budget = TimeSpan.FromMinutes(8);
+
     /// <summary>Reads up to <paramref name="maxMailboxes"/> mailboxes; returns how many messages were logged or skipped.</summary>
     public async Task<int> RunAsync(int maxMailboxes, CancellationToken cancellationToken)
     {
         var due = (await store.ListActiveAsync(maxMailboxes, cancellationToken).ConfigureAwait(false)).Select(static m => m.Id).ToList();
         var read = 0;
+        var deadline = time.GetUtcNow() + Budget;
         foreach (var id in due)
         {
-            read += await PollAsync(id, cancellationToken).ConfigureAwait(false);
+            if (time.GetUtcNow() >= deadline)
+            {
+                break;
+            }
+
+            read += await PollAsync(id, deadline, cancellationToken).ConfigureAwait(false);
         }
 
         return read;
     }
 
-    private async Task<int> PollAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<int> PollAsync(Guid id, DateTimeOffset deadline, CancellationToken cancellationToken)
     {
         var mailbox = await store.GetAsync(id, cancellationToken).ConfigureAwait(false);
         if (mailbox is not { Status: MailboxStatuses.Active })
@@ -392,35 +407,47 @@ public sealed partial class MailboxPollService(
         var folders = (await store.GetFoldersAsync(id, cancellationToken).ConfigureAwait(false)).Select(static f => f.Id).ToList();
         var connection = password is null ? null : new MailboxConnection(mailbox.Host, mailbox.Port, mailbox.UserName, password);
         var count = 0;
-        var ok = connection is not null;
-#pragma warning disable CA1031 // A failure of one mailbox is counted and logged by type; the others are still read, and no server text is kept.
-        try
+
+        // One folder that cannot be read (renamed or removed on the server, say) is logged by type and skipped: the others are still read, and the mailbox counts as failed only when no folder could be read.
+        var readable = 0;
+        var attempted = 0;
+#pragma warning disable CA1031 // A failure of one folder is counted and logged by type; the others are still read, and no server text is kept.
+        foreach (var folderId in folders.Where(_ => connection is not null))
         {
-            foreach (var folderId in folders.Where(_ => connection is not null))
+            if (time.GetUtcNow() >= deadline)
             {
-                count += await PollFolderAsync(connection!, id, folderId, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
+            attempted++;
+            try
+            {
+                count += await PollFolderAsync(connection!, id, folderId, deadline, cancellationToken).ConfigureAwait(false);
+                readable++;
+            }
+            catch (ConcurrencyConflictException)
+            {
+                // The mailbox was changed or removed while it was read: this is no failure of the mailbox, and the next run starts from the saved position.
+                return count;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                LogUnreadable(id, exception.GetType().Name);
             }
         }
-        catch (ConcurrencyConflictException)
-        {
-            // The mailbox was changed or removed while it was read: this is no failure of the mailbox, and the next run starts from the saved position.
-            return count;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            ok = false;
-            LogUnreadable(id, exception.GetType().Name);
-        }
 #pragma warning restore CA1031
+
+        // Without a connection (the password cannot be revealed) or when every attempted folder failed, the run failed; a run the budget cut short counts as read, so it does not keep the first place.
+        var ok = connection is not null && (attempted == 0 || readable > 0);
 
         await RecordResultAsync(id, ok, cancellationToken).ConfigureAwait(false);
         return count;
     }
 
-    private async Task<int> PollFolderAsync(MailboxConnection connection, Guid mailboxId, Guid folderId, CancellationToken cancellationToken)
+    private async Task<int> PollFolderAsync(MailboxConnection connection, Guid mailboxId, Guid folderId, DateTimeOffset deadline, CancellationToken cancellationToken)
     {
         var count = 0;
-        for (var batch = 0; batch < BatchesPerFolder; batch++)
+        for (var batch = 0; batch < BatchesPerFolder && time.GetUtcNow() < deadline; batch++)
         {
             var folder = await store.GetFolderAsync(folderId, cancellationToken).ConfigureAwait(false);
             if (folder is null)
@@ -476,7 +503,15 @@ public sealed partial class MailboxPollService(
 
             if (message is not null)
             {
-                await handler.HandleAsync(message, token).ConfigureAwait(false);
+                try
+                {
+                    await handler.HandleAsync(message, token).ConfigureAwait(false);
+                }
+                catch (EolentValidationException)
+                {
+                    // A message the handler can never accept (a field that is too long, say) is skipped like one without a sender: the position moves past it, or it would stop every later message of the folder.
+                    LogRejected(mailboxId);
+                }
             }
 
             folder.UidValidity = uidValidity;
@@ -488,6 +523,9 @@ public sealed partial class MailboxPollService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Mailbox {MailboxId} could not be read ({Kind})")]
     private partial void LogUnreadable(Guid mailboxId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Mailbox {MailboxId}: a message was rejected by the mail handler and skipped")]
+    private partial void LogRejected(Guid mailboxId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Mailbox {MailboxId}: {Count} message(s) were skipped (no sender or recipient, or too large)")]
     private partial void LogSkipped(Guid mailboxId, int count);

@@ -313,6 +313,9 @@ public sealed class FakeImap : Eolent.Helpdesk.Application.IMailboxReader
     /// <summary>When set, every read fails as a broken connection would.</summary>
     public bool Fail { get; set; }
 
+    /// <summary>When set, reads of this folder fail (it was renamed or removed on the server), the others work.</summary>
+    public string? BrokenFolder { get; set; }
+
     /// <summary>The password of the last read; the tests compare it with the one they registered.</summary>
     public string? LastPassword { get; private set; }
 
@@ -334,7 +337,7 @@ public sealed class FakeImap : Eolent.Helpdesk.Application.IMailboxReader
     {
         Reads.Add((connection.Host, connection.Port, connection.UserName, folder));
         LastPassword = connection.Password;
-        if (Fail)
+        if (Fail || folder == BrokenFolder)
         {
             throw new System.IO.IOException("The server is down.");
         }
