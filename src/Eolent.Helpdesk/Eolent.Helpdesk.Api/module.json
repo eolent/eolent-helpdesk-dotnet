@@ -107,6 +107,20 @@
     {
       "name": "Helpdesk.Requester",
       "displayName": "Use the helpdesk as a requester (read the articles for signed-in people)"
+    },
+    {
+      "name": "Helpdesk.Mailboxes",
+      "displayName": "Mailboxes"
+    },
+    {
+      "name": "Helpdesk.Mailboxes.Manage",
+      "displayName": "Manage the mailboxes that support mail is read from",
+      "parent": "Helpdesk.Mailboxes"
+    },
+    {
+      "name": "Helpdesk.Mailboxes.Poll",
+      "displayName": "Start the mailbox read",
+      "parent": "Helpdesk.Mailboxes"
     }
   ],
   "settings": [
@@ -282,6 +296,15 @@
       "description": "An article of the knowledge base; its text is a file of the files module.",
       "tenancy": "tenantScoped",
       "auditing": true
+    },
+    {
+      "name": "Mailbox",
+      "description": "A mailbox the module reads over IMAP to receive support mail; the password is a secret of the record and is never read back, audited or published.",
+      "tenancy": "tenantScoped",
+      "auditing": true,
+      "sensitiveProperties": [
+        "protectedPassword"
+      ]
     }
   ],
   "events": [
@@ -360,6 +383,12 @@
       "direction": "publishes",
       "entity": "Ticket",
       "description": "The personal data of a ticket was erased. The data carries the ticket id only."
+    },
+    {
+      "name": "helpdesk.mailbox.failed",
+      "direction": "publishes",
+      "entity": "Mailbox",
+      "description": "A mailbox failed five runs in a row and was marked failed; the data carries the mailbox id only."
     }
   ],
   "jobs": [
@@ -378,6 +407,22 @@
       },
       "missedRuns": "runOnce",
       "runPermission": "Helpdesk.Rules.Run"
+    },
+    {
+      "name": "Helpdesk.Mailboxes.Poll",
+      "displayName": "Read the registered mailboxes",
+      "schedule": {
+        "cron": "*/5 * * * *",
+        "timeZone": "UTC"
+      },
+      "tenancy": "perTenant",
+      "timeout": "PT10M",
+      "retry": {
+        "maxAttempts": 3,
+        "backoff": "PT1M"
+      },
+      "missedRuns": "runOnce",
+      "runPermission": "Helpdesk.Mailboxes.Poll"
     }
   ],
   "errors": [
@@ -645,6 +690,51 @@
       "permission": "Helpdesk.Tickets.Update",
       "tenancy": "tenantScoped",
       "entity": "BlockedSender"
+    },
+    {
+      "operationId": "helpdeskMailboxesList",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/mailboxes",
+      "description": "The registered mailboxes by name, with their status. The password is never shown.",
+      "permission": "Helpdesk.Mailboxes.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Mailbox"
+    },
+    {
+      "operationId": "helpdeskMailboxesCreate",
+      "method": "POST",
+      "path": "/api/v1/helpdesk/mailboxes",
+      "description": "Register a mailbox; the password is stored as a secret and never returned.",
+      "permission": "Helpdesk.Mailboxes.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Mailbox"
+    },
+    {
+      "operationId": "helpdeskMailboxesRemove",
+      "method": "DELETE",
+      "path": "/api/v1/helpdesk/mailboxes/{mailboxId}",
+      "description": "Remove a mailbox and the positions it kept; the tickets that came from it stay; audited.",
+      "permission": "Helpdesk.Mailboxes.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Mailbox"
+    },
+    {
+      "operationId": "helpdeskMailboxesGet",
+      "method": "GET",
+      "path": "/api/v1/helpdesk/mailboxes/{mailboxId}",
+      "description": "One mailbox, with its status, its folders and when it was last read. The password is never shown.",
+      "permission": "Helpdesk.Mailboxes.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Mailbox"
+    },
+    {
+      "operationId": "helpdeskMailboxesUpdate",
+      "method": "PATCH",
+      "path": "/api/v1/helpdesk/mailboxes/{mailboxId}",
+      "description": "Change a mailbox (a property that is left out stays): folders is the whole new list; active=true turns a failed or paused mailbox on again and active=false pauses it. A new host, port, user name or password takes the folders' positions away, so reading starts again from the end of each folder.",
+      "permission": "Helpdesk.Mailboxes.Manage",
+      "tenancy": "tenantScoped",
+      "entity": "Mailbox"
     },
     {
       "operationId": "helpdeskOptionsUpdate",
