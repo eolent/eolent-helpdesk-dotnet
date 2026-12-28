@@ -141,6 +141,14 @@
       "scope": "tenant"
     },
     {
+      "name": "Helpdesk.Mail.Language",
+      "displayName": "Language of the e-mails the module writes",
+      "description": "The language of the e-mail that asks a requester to rate a solved ticket: one of en, cs, de, es, fr, it, pt-BR, pl, nl, sk, ja, zh-Hans. Anything else, and the default, is English. What an agent writes in an answer is never translated.",
+      "valueType": "string",
+      "default": "en",
+      "scope": "tenant"
+    },
+    {
       "name": "Helpdesk.Mail.LoopLimit",
       "displayName": "Messages one address may send in an hour",
       "description": "After this many messages in an hour an address opens no tickets for an hour. The default is 20.",

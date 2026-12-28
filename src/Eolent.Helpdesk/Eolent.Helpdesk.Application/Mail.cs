@@ -43,6 +43,9 @@ public static class HelpdeskSettings
     /// <summary>The path of the portal page in the React implementation (<c>helpdesk.portal</c> of <c>@eolent/helpdesk</c>), added to <see cref="PortalBaseUrl"/> in the rating e-mail; the API is under <c>/api/v1/helpdesk/portal</c>.</summary>
     public const string PortalPagePath = "/helpdesk/portal";
 
+    /// <summary>The language of the e-mails the module writes itself (today the request to rate a solved ticket), a language tag such as <c>de</c> or <c>pt-BR</c>; default <c>en</c>; a language that is not one of the twelve of the platform gets English.</summary>
+    public const string MailLanguage = "Helpdesk.Mail.Language";
+
     /// <summary>The default of <see cref="CloseDays"/>.</summary>
     public const int DefaultCloseDays = 7;
 }
