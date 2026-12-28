@@ -18,14 +18,16 @@ public static class HelpdeskMailText
         return Rating[Supported(language) ?? "en"].Replace("{number}", number.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{link}", portalLink, StringComparison.Ordinal);
     }
 
-    /// <summary>The language of the list that <paramref name="tag"/> names, or null: the part before a dash, <c>pt</c> and every <c>pt-*</c> is <c>pt-BR</c>, <c>zh</c> and <c>zh-CN</c>, <c>zh-SG</c>, <c>zh-Hans</c> are <c>zh-Hans</c>, Traditional Chinese (<c>zh-TW</c>, <c>zh-HK</c>, <c>zh-MO</c>, <c>zh-Hant</c>) is none.</summary>
+    /// <summary>The language of the list that <paramref name="tag"/> names, or null: the part before a dash, <c>pt</c> and every <c>pt-*</c> is <c>pt-BR</c>, <c>zh</c> and <c>zh-CN</c>, <c>zh-SG</c>, <c>zh-Hans</c> are <c>zh-Hans</c>, Traditional Chinese (<c>zh-TW</c>, <c>zh-HK</c>, <c>zh-MO</c>, <c>zh-Hant</c>) is none, and a script wins over a region (<c>zh-Hans-HK</c> is <c>zh-Hans</c>).</summary>
     public static string? Supported(string? tag)
     {
         var parts = (tag ?? string.Empty).Trim().Replace('_', '-').ToLowerInvariant().Split('-');
         var language = parts[0];
         if (language == "zh")
         {
-            return parts.Skip(1).Any(static p => p is "hant" or "tw" or "hk" or "mo") ? null : "zh-Hans";
+            // The script decides before the region: zh-Hans-HK is Simplified, zh-Hant and zh-TW are Traditional.
+            var rest = parts.Skip(1).ToList();
+            return rest.Contains("hans") ? "zh-Hans" : rest.Any(static p => p is "hant" or "tw" or "hk" or "mo") ? null : "zh-Hans";
         }
 
         if (language == "pt")

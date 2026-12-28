@@ -228,6 +228,7 @@ public sealed class MailOutTests
     [InlineData("pt-PT", "pt-BR")]
     [InlineData("zh-CN", "zh-Hans")]
     [InlineData("zh-Hans-CN", "zh-Hans")]
+    [InlineData("zh-Hans-HK", "zh-Hans")]
     [InlineData("zh-TW", null)]
     [InlineData("zh-Hant", null)]
     [InlineData("ru", null)]

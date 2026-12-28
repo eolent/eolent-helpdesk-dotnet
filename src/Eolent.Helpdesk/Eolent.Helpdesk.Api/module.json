@@ -143,7 +143,7 @@
     {
       "name": "Helpdesk.Mail.Language",
       "displayName": "Language of the e-mails the module writes",
-      "description": "The language of the e-mail that asks a requester to rate a solved ticket: one of en, cs, de, es, fr, it, pt-BR, pl, nl, sk, ja, zh-Hans. Anything else, and the default, is English. What an agent writes in an answer is never translated.",
+      "description": "The language of the e-mail that asks a requester to rate a solved ticket: one of en, cs, de, es, fr, it, pt-BR, pl, nl, sk, ja, zh-Hans. Anything else, and the default, is English. Ten of the twelve texts are machine drafts that no native speaker has read yet (English and Czech are in use). What an agent writes in an answer is never translated.",
       "valueType": "string",
       "default": "en",
       "scope": "tenant"
