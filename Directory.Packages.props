@@ -26,6 +26,7 @@
     <PackageVersion Include="Eolent.Crm.Contracts" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Jobs" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Mail" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
     <PackageVersion Include="Eolent.Settings" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Audit" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Tenants" Version="$(EolentKernelVersion)" />
