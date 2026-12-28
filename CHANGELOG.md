@@ -4,6 +4,12 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.19
+
+**Upgrade from `0.2.0-alpha.18`:** this version needs the kernel, Parties and the CRM `0.2.0-alpha.19` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`), `Eolent.Parties`, `Eolent.Crm` and `Eolent.Helpdesk` to `0.2.0-alpha.19` in `Directory.Packages.props`, then restore.
+
+- Released with every kernel release at the kernel's version (hub ADR 0024): built on the kernel `0.2.0-alpha.19` and the CRM `0.2.0-alpha.19` (`Eolent.Crm.Contracts`). Update the OpenAPI description if you generate clients from it.
+
 ### Changed
 
 - The options list declares its `includeInactive` query parameter in the OpenAPI description.

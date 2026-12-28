@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "helpdesk",
-  "version": "0.2.0-alpha.18",
+  "version": "0.2.0-alpha.19",
   "displayName": "Helpdesk",
   "description": "Tickets for support and service desks: channels, teams, rules, a knowledge base and a portal, on top of the CRM and Parties (PRD docs/prd/helpdesk.md in the hub).",
   "dependencies": [
