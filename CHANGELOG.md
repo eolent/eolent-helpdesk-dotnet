@@ -4,6 +4,10 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+### Added
+
+- The trigger action `notify` (PRD TR1) sends an e-mail: to the listed users or to the members of a team, one mail per person (no address is shown to another; an address shared by several people gets one, and an address of the tenant's own support desk gets none), with the rule's text and the ticket number only (never the subject or any ticket text). Without a mail module, or without anyone with an address, nothing is sent and the audit entry says `skipped-notify`. The in-app channel of the PRD sentence waits for a kernel channel.
+
 ## 0.2.0-alpha.19
 
 **Upgrade from `0.2.0-alpha.18`:** this version needs the kernel, Parties and the CRM `0.2.0-alpha.19` or later in the `0.2` minor. Raise the kernel (`EolentVersion` in an application made with `dotnet new eolent-saas`), `Eolent.Parties`, `Eolent.Crm` and `Eolent.Helpdesk` to `0.2.0-alpha.19` in `Directory.Packages.props`, then restore.

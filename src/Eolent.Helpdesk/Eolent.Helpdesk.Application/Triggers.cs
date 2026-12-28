@@ -103,7 +103,7 @@ public static class TriggerActionTypes
     /// <summary>Send a saved reply to the requester (<c>savedReplyId</c>).</summary>
     public const string SendSavedReply = "sendSavedReply";
 
-    /// <summary>Notify users (<c>userIds</c>) or the members of a team (<c>teamId</c>) with a short <c>text</c>.</summary>
+    /// <summary>Notify users (<c>userIds</c>) or the members of a team (<c>teamId</c>) with a short <c>text</c>, by e-mail, one mail per person (the in-app channel waits for the kernel).</summary>
     public const string Notify = "notify";
 
     /// <summary>All of them.</summary>

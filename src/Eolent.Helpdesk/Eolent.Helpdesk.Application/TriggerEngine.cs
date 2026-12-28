@@ -6,9 +6,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Helpdesk.Domain;
+using Eolent.Identity.Contracts;
 using Eolent.Kernel.Audit;
 using Eolent.Kernel.Errors;
 using Eolent.Kernel.Identifiers;
+using Eolent.Kernel.Mail;
 
 namespace Eolent.Helpdesk.Application;
 
@@ -77,6 +79,9 @@ public sealed class TriggerEngine(
     ITeamAssignment assignment,
     ISavedReplyStore savedReplyStore,
     ISavedReplyRenderer renderer,
+    IPrincipalDirectory principals,
+    IMailSender sender,
+    IMailStore mailStore,
     ChangeOrigin origin,
     IAuditTrail audit,
     IIdGenerator ids,
@@ -321,12 +326,38 @@ public sealed class TriggerEngine(
 
                 break;
             case TriggerActionTypes.Notify:
-                // Notifying needs the CRM's channels; until they are used here it is skipped and the audit says so.
-                audit.RecordAction(Module, Entity, trigger.Id.ToString(), "skipped-" + action.Type);
+                await NotifyAsync(trigger, ticket, action, cancellationToken).ConfigureAwait(false);
                 break;
             default:
                 break;
         }
+    }
+
+    /// <summary>Notifies by e-mail (the in-app channel does not exist yet): one mail per user, so no address is shown to another; the text is the rule's own and nothing of the ticket but its number is in it. Nobody reachable, or no mail module: nothing is sent and the audit says so.</summary>
+    private async Task NotifyAsync(Trigger trigger, Ticket ticket, TriggerAction action, CancellationToken cancellationToken)
+    {
+        var userIds = action.UserIds is { } listed
+            ? listed
+            : action.TeamId is { } teamId ? [.. (await teamStore.GetMembersAsync([teamId], cancellationToken).ConfigureAwait(false)).Select(static m => m.UserId).Distinct()] : [];
+        var contacts = userIds.Count == 0 ? [] : await principals.GetContactsAsync(userIds, cancellationToken).ConfigureAwait(false);
+        var addresses = contacts.Select(static c => c.Email).OfType<string>().Where(MailLimits.IsAddress).DistinctBy(TicketMail.Key).ToList();
+        // Never to an address of the tenant's own support desk: it would be read back in and open or answer a ticket (PRD CH4); one mail per address, however many people share it.
+        var own = addresses.Count == 0 ? new HashSet<string>() : await mailStore.FindSupportKeysAsync([.. addresses.Select(TicketMail.BaseKey).Distinct()], cancellationToken).ConfigureAwait(false);
+        var sent = 0;
+        foreach (var address in addresses.Where(a => !own.Contains(TicketMail.BaseKey(a))))
+        {
+            var subject = "Helpdesk: ticket #" + ticket.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var body = (action.Text ?? string.Empty) + "\n\n" + subject;
+            var queued = await sender.QueueAsync(new MailMessage("helpdesk-notify-" + ids.NewId().ToString("N"), [address], subject, body, null, null, [], null, null), cancellationToken).ConfigureAwait(false);
+            if (queued == MailQueueResult.NotAvailable)
+            {
+                break;
+            }
+
+            sent++;
+        }
+
+        audit.RecordAction(Module, Entity, trigger.Id.ToString(), sent > 0 ? "notify" : "skipped-" + action.Type);
     }
 
     private async Task PatchAsync(Ticket ticket, string name, string? value, CancellationToken cancellationToken)
