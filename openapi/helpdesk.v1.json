@@ -3058,6 +3058,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Also return the deactivated values (true); by default only the active ones."
           }
         ],
         "responses": {

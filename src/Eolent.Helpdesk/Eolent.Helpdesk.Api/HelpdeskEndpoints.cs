@@ -315,6 +315,7 @@ public static class HelpdeskEndpoints
         endpoints.MapGet("/api/v1/helpdesk/options/{kind}", (Func<string, HttpContext, OptionService, Task<IResult>>)ListOptionsAsync)
             .RequireAuthenticatedCaller()
             .EolentOperation(Module, "helpdeskOptionsList", Tenancy.TenantScoped, "Option", "The values of one list (category, closeReason, statusName): the active ones, or every one with includeInactive=true.")
+            .WithQueryParameter("includeInactive", "boolean", "Also return the deactivated values (true); by default only the active ones.")
             .Produces<OptionListResponse>(StatusCodes.Status200OK);
         endpoints.MapPost("/api/v1/helpdesk/options/{kind}", (Func<string, HttpContext, OptionService, Task<IResult>>)CreateOptionAsync)
             .RequirePermission("Helpdesk.Options.Manage")

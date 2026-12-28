@@ -4,6 +4,10 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+### Changed
+
+- The options list declares its `includeInactive` query parameter in the OpenAPI description.
+
 ### Added
 
 - Collision on an answer (PRD AS5): `AddMessage` takes an optional `seenUntil`, the ticket's `lastMessageAt` as the composer saw it; when a message arrived since, the answer is refused with 409 `Helpdesk.Messages.Collision` and the agent reads it first. Who is viewing or writing is not built (it needs a live channel).
