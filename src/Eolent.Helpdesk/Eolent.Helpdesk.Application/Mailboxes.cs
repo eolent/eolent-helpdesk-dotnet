@@ -474,7 +474,16 @@ public sealed partial class MailboxPollService(
             {
                 var message = item.Message is { } m && IsValid(m) ? m : null;
                 skipped += message is null ? 1 : 0;
-                await Move(folderId, read.UidValidity, item.Uid, message, mailboxId, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await Move(folderId, read.UidValidity, item.Uid, message, mailboxId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (UniqueViolationException exception)
+                {
+                    // A race that the repeats of the unit of work did not settle: the folder stops here and the run counts as failed, as for any message that cannot be handled.
+                    throw new MessageFailedException(exception);
+                }
+
                 count++;
             }
 
