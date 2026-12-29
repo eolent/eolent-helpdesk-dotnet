@@ -4,10 +4,10 @@ The Helpdesk add-on of Eolent: a support or service desk. Tickets with numbers, 
 
 ## Install
 
-- Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity, settings and files modules. Tickets for e-mail contacts need the CRM add-on (Eolent.Crm): without it a mail that would open a ticket is dropped, an answer to an existing ticket still works. Mail out needs the mail module (optional).
+- Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity, settings, files and jobs modules, added before it. Tickets for e-mail contacts need the CRM add-on (Eolent.Crm): without it a mail that would open a ticket is dropped, an answer to an existing ticket still works. Mail out needs the mail module (optional).
 - Other modules open tickets through IHelpdesk.OpenTicketAsync (package Eolent.Helpdesk.Contracts).
 - Settings: Helpdesk.Mail.InboundSecret (the inbound webhook), Helpdesk.Portal.BaseUrl (the link in the rating e-mail and the saved-reply field helpdesk.portalLink), Helpdesk.Close.Days (default 7), Helpdesk.Satisfaction.Enabled, Helpdesk.Mail.Language, Helpdesk.Mail.LoopLimit.
-- Jobs, declared in module.json and run by the kernel's job runner (the host must run jobs): Helpdesk.Rules.Run (time-based rules, closing solved tickets) and Helpdesk.Mailboxes.Poll (IMAP).
+- Jobs, declared in module.json and run by the jobs module: Helpdesk.Rules.Run (time-based rules, closing solved tickets) and Helpdesk.Mailboxes.Poll (IMAP).
 
 ## API (all under /api/v1/helpdesk)
 
