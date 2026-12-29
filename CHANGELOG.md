@@ -4,6 +4,10 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 
 ## Unreleased
 
+### Changed
+
+- `llms.txt`, the agent guide in the package, now describes the module as built: what to register, the settings and jobs, the API groups and the rules an agent must keep (it still said "step by step").
+
 ### Added
 
 - The trigger action `notify` (PRD TR1) sends an e-mail: to the listed users or to the members of a team, one mail per person (no address is shown to another; an address shared by several people gets one, and an address of the tenant's own support desk gets none), with the rule's text and the ticket number only (never the subject or any ticket text). Without a mail module, or without anyone with an address, nothing is sent and the audit entry says `skipped-notify`. The in-app channel of the PRD sentence waits for a kernel channel.
