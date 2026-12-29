@@ -73,10 +73,10 @@ public sealed class SatisfactionService(
         audit.RecordAction(Module, Entity, rating.Id.ToString(), "request");
         outbox.Publish(HelpdeskEvents.TicketRatingRequested, new TicketRatingEventData(ticket.Id, null), ticket.Id.ToString());
         var baseUrl = await settings.GetAsync<string>(HelpdeskSettings.PortalBaseUrl, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
-        if (Uri.TryCreate(baseUrl?.Trim(), UriKind.Absolute, out var root) && root.Scheme is "https" or "http" && string.IsNullOrEmpty(root.Query) && string.IsNullOrEmpty(root.Fragment))
+        if (HelpdeskSettings.PortalLink(baseUrl) is { } link)
         {
             var language = await settings.GetAsync<string>(HelpdeskSettings.MailLanguage, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
-            _ = await mailOut.SendRatingRequestAsync(ticket, root.GetLeftPart(UriPartial.Path).TrimEnd('/') + HelpdeskSettings.PortalPagePath, language, cancellationToken).ConfigureAwait(false);
+            _ = await mailOut.SendRatingRequestAsync(ticket, link, language, cancellationToken).ConfigureAwait(false);
         }
     }
 

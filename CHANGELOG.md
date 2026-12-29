@@ -7,6 +7,7 @@ Every released version of the `Eolent.Helpdesk*` packages, newest first. While t
 ### Added
 
 - The trigger action `notify` (PRD TR1) sends an e-mail: to the listed users or to the members of a team, one mail per person (no address is shown to another; an address shared by several people gets one, and an address of the tenant's own support desk gets none), with the rule's text and the ticket number only (never the subject or any ticket text). Without a mail module, or without anyone with an address, nothing is sent and the audit entry says `skipped-notify`. The in-app channel of the PRD sentence waits for a kernel channel.
+- The saved-reply field `{{helpdesk.portalLink}}` (PRD SR1) is the portal page made from the setting `Helpdesk.Portal.BaseUrl`, the same link as in the rating e-mail. Without that setting the field has no value and the CRM refuses a template that uses it. `{{helpdesk.agentName}}` still waits for a caller to name: a trigger has none.
 
 ## 0.2.0-alpha.19
 
