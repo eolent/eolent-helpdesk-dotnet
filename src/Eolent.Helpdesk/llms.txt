@@ -7,7 +7,7 @@ The Helpdesk add-on of Eolent: a support or service desk. Tickets with numbers, 
 - Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity, settings and files modules. Tickets for e-mail contacts need the CRM add-on (Eolent.Crm): without it a mail that would open a ticket is dropped, an answer to an existing ticket still works. Mail out needs the mail module (optional).
 - Other modules open tickets through IHelpdesk.OpenTicketAsync (package Eolent.Helpdesk.Contracts).
 - Settings: Helpdesk.Mail.InboundSecret (the inbound webhook), Helpdesk.Portal.BaseUrl (the link in the rating e-mail and the saved-reply field helpdesk.portalLink), Helpdesk.Close.Days (default 7), Helpdesk.Satisfaction.Enabled, Helpdesk.Mail.Language, Helpdesk.Mail.LoopLimit.
-- Jobs (jobs module): Helpdesk.Rules.Run (time-based rules, closing solved tickets) and Helpdesk.Mailboxes.Poll (IMAP).
+- Jobs, declared in module.json and run by the kernel's job runner (the host must run jobs): Helpdesk.Rules.Run (time-based rules, closing solved tickets) and Helpdesk.Mailboxes.Poll (IMAP).
 
 ## API (all under /api/v1/helpdesk)
 
@@ -20,6 +20,8 @@ The Helpdesk add-on of Eolent: a support or service desk. Tickets with numbers, 
 - Never put a ticket subject, an address or a message text in a log, event or audit entry. A note (visibility internal) is never sent or shown to a requester.
 - A closed ticket takes no change; the six status codes are fixed; a ticket is never deleted (it is erased, which keeps the shape).
 - Permissions are Helpdesk.* (Tickets, Teams.Manage, Rules.Manage, Mailboxes.Manage, Reports.Read, Erase, Requester, and others in module.json); the backend decides, so a screen offers what the permissions allow.
+
+The numbered rules in AGENTS.md of the repository (src/Eolent.Helpdesk/AGENTS.md) say where each of these is enforced and tested.
 
 ## Specification
 
