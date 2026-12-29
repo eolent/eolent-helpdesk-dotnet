@@ -122,7 +122,8 @@ public sealed class CrmAdapterTests
         foreach (var unusable in new[] { null, "", "not a url", "ftp://support.example.test", "https://support.example.test/?x=1" })
         {
             var without = new CrmSavedReplyRenderer(crm, new BaseUrlSettings(unusable), new FixedTenant());
-            await Assert.ThrowsAnyAsync<Exception>(() => without.RenderAsync(template, ticket, default));
+            var refused = await Assert.ThrowsAsync<FakeCrmException>(() => without.RenderAsync(template, ticket, default));
+            Assert.Equal("Eolent.Validation", refused.Code);
         }
     }
 
