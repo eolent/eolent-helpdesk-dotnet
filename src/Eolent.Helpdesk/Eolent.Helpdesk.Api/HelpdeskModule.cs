@@ -8,6 +8,7 @@ using Eolent.Kernel.Http;
 using Eolent.Kernel.Jobs;
 using Eolent.Kernel.Modules;
 using Eolent.Kernel.Settings;
+using Eolent.Kernel.Tenants;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -94,7 +95,7 @@ public sealed class HelpdeskModule : EolentModule
         services.TryAddScoped<ITeamAssignment>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmTeamAssignment(crm.ForModule(CrmModuleName)) : new NoTeamAssignment());
 
         // The CRM adapter that fills a saved reply's template replaces this one when the CRM is installed (PRD SR1).
-        services.TryAddScoped<ISavedReplyRenderer>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmSavedReplyRenderer(crm.ForModule(CrmModuleName)) : new NoSavedReplyRenderer());
+        services.TryAddScoped<ISavedReplyRenderer>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmSavedReplyRenderer(crm.ForModule(CrmModuleName), provider.GetRequiredService<ISettings>(), provider.GetRequiredService<ITenantContext>()) : new NoSavedReplyRenderer());
 
         // The CRM adapter that puts public messages on the timeline replaces this one when the CRM is installed (PRD M4).
         services.TryAddScoped<IMessageTimeline>(static provider => provider.GetService<ICrm>() is { } crm ? new CrmMessageTimeline(crm.ForModule(CrmModuleName)) : new NoMessageTimeline());

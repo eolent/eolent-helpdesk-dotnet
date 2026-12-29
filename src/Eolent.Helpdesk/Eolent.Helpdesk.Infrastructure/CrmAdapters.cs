@@ -6,6 +6,8 @@ using Eolent.Crm.Contracts;
 using Eolent.Helpdesk.Application;
 using Eolent.Helpdesk.Domain;
 using Eolent.Kernel.Errors;
+using Eolent.Kernel.Settings;
+using Eolent.Kernel.Tenants;
 
 namespace Eolent.Helpdesk.Infrastructure;
 
@@ -78,11 +80,11 @@ public sealed class CrmTeamAssignment(ICrmModuleClient crm) : ITeamAssignment
 }
 
 /// <summary>
-/// Fills a saved reply's CRM template (PRD SR1) for a lead or person requester through <see cref="ICrmModuleClient.RenderTemplateAsync"/>. The fields offered so far are <c>helpdesk.ticketNumber</c> and
-/// <c>helpdesk.ticketSubject</c>. A requester who is a user has no CRM template language, so nothing is rendered. A refusal of the CRM (a missing field, a missing permission) is not caught: the rule that asked
+/// Fills a saved reply's CRM template (PRD SR1) for a lead or person requester through <see cref="ICrmModuleClient.RenderTemplateAsync"/>. The fields offered are <c>helpdesk.ticketNumber</c>, <c>helpdesk.ticketSubject</c> and, when the
+/// setting <see cref="HelpdeskSettings.PortalBaseUrl"/> is set, <c>helpdesk.portalLink</c>; a template that uses a field without a value is refused by the CRM (PRD SR1). <c>helpdesk.agentName</c> waits for a caller to name (a rule has none). A requester who is a user has no CRM template language, so nothing is rendered. A refusal of the CRM (a missing field, a missing permission) is not caught: the rule that asked
 /// is switched off with the code as its reason, so that an administrator sees it.
 /// </summary>
-public sealed class CrmSavedReplyRenderer(ICrmModuleClient crm) : ISavedReplyRenderer
+public sealed class CrmSavedReplyRenderer(ICrmModuleClient crm, ISettings settings, ITenantContext tenantContext) : ISavedReplyRenderer
 {
     /// <inheritdoc />
     public async Task<RenderedReply?> RenderAsync(Guid templateId, Ticket ticket, CancellationToken cancellationToken)
@@ -98,6 +100,12 @@ public sealed class CrmSavedReplyRenderer(ICrmModuleClient crm) : ISavedReplyRen
             ["helpdesk.ticketNumber"] = ticket.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["helpdesk.ticketSubject"] = ticket.Subject,
         };
+        var baseUrl = await settings.GetAsync<string>(HelpdeskSettings.PortalBaseUrl, new SettingContext(tenantContext.CurrentTenantId), cancellationToken).ConfigureAwait(false);
+        if (HelpdeskSettings.PortalLink(baseUrl) is { } link)
+        {
+            fields["helpdesk.portalLink"] = link;
+        }
+
         var rendered = await crm.RenderTemplateAsync(templateId, new CrmRecordRef(ticket.RequesterKind, ticket.RequesterId), fields, cancellationToken).ConfigureAwait(false);
         return new RenderedReply(rendered.Body);
     }
