@@ -127,6 +127,19 @@ public sealed class CrmAdapterTests
         }
     }
 
+    [Theory]
+    [Trait("requirement", "SR1")]
+    [InlineData("https://support.example.test", "https://support.example.test/helpdesk/portal")]
+    [InlineData("https://support.example.test/", "https://support.example.test/helpdesk/portal")]
+    [InlineData("  https://support.example.test/  ", "https://support.example.test/helpdesk/portal")]
+    [InlineData("https://example.test/desk/", "https://example.test/desk/helpdesk/portal")]
+    [InlineData("http://localhost:3000", "http://localhost:3000/helpdesk/portal")]
+    [InlineData("", null)]
+    [InlineData("support.example.test", null)]
+    [InlineData("https://support.example.test/#top", null)]
+    public void The_portal_link_is_built_from_the_base_address(string baseUrl, string? expected)
+        => Assert.Equal(expected, Eolent.Helpdesk.Application.HelpdeskSettings.PortalLink(baseUrl));
+
     private sealed class FixedTenant : Eolent.Kernel.Tenants.ITenantContext
     {
         public Guid? CurrentTenantId => Guid.Parse("00000000-0000-0000-0000-000000000001");
