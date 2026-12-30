@@ -1,8 +1,28 @@
 # Eolent.Helpdesk
 
-The Helpdesk add-on of Eolent: tickets for a support or service desk and, step by step, messages, channels, teams, rules, due times, a knowledge base, a portal and reports.
+The Helpdesk add-on of Eolent: a support or service desk. Tickets with numbers, history and six fixed statuses; public answers and internal notes; mail in (the kernel's inbound webhook, or IMAP mailboxes) and mail out; teams with business hours and assignment; triggers and time-based rules; due times; a knowledge base; saved replies; time entries; ratings; a requester portal API; views and reports; erasure.
 
-- Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity module.
+## Install
+
+- Register: modules.AddModule(new HelpdeskModule()); app.MapEolentHelpdesk(); needs the identity, settings, files and jobs modules, added before it. Tickets for e-mail contacts need the CRM add-on (Eolent.Crm): without it a mail that would open a ticket is dropped, an answer to an existing ticket still works. Mail out needs the mail module (optional).
 - Other modules open tickets through IHelpdesk.OpenTicketAsync (package Eolent.Helpdesk.Contracts).
-- API: /api/v1/helpdesk/tickets, /api/v1/helpdesk/options/{kind}; every change needs If-Match, every creation an Idempotency-Key.
-- Specification: docs/prd/helpdesk.md and docs/erd/helpdesk.md in https://github.com/eolent/eolent.
+- Settings: Helpdesk.Mail.InboundSecret (the inbound webhook), Helpdesk.Portal.BaseUrl (the link in the rating e-mail and the saved-reply field helpdesk.portalLink), Helpdesk.Close.Days (default 7), Helpdesk.Satisfaction.Enabled, Helpdesk.Mail.Language, Helpdesk.Mail.LoopLimit.
+- Jobs, declared in module.json and run by the jobs module: Helpdesk.Rules.Run (time-based rules, closing solved tickets) and Helpdesk.Mailboxes.Poll (IMAP).
+
+## API (all under /api/v1/helpdesk)
+
+- tickets, tickets/{id}/messages, links, tags, time entries, merge, spam and erase actions; every change needs If-Match, every creation an Idempotency-Key.
+- teams, support-addresses, blocked-senders, mailboxes (IMAP, TLS only, password is a record secret), options/{kind} (categories, close reasons, status names), saved-replies, triggers (events created, changed, supportMessage, requesterMessage, time; actions include assignNext, sendSavedReply and notify), views, articles and article-categories, reports/*.
+- portal/tickets: the requester's own tickets only; other people's tickets are 404.
+
+## Rules an agent must keep
+
+- Never put a ticket subject, an address or a message text in a log, event or audit entry. A note (visibility internal) is never sent or shown to a requester.
+- A closed ticket takes no change; the six status codes are fixed; a ticket is never deleted (it is erased, which keeps the shape).
+- Permissions are Helpdesk.* (Tickets, Teams.Manage, Rules.Manage, Mailboxes.Manage, Reports.Read, Erase, Requester, and others in module.json); the backend decides, so a screen offers what the permissions allow.
+
+The numbered rules in AGENTS.md of the repository (src/Eolent.Helpdesk/AGENTS.md) say where each of these is enforced and tested.
+
+## Specification
+
+docs/prd/helpdesk.md and docs/erd/helpdesk.md in https://github.com/eolent/eolent. Releases: CHANGELOG.md.
